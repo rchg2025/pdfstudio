@@ -70,6 +70,7 @@ export default function Admin() {
   const [lastBackupInfo, setLastBackupInfo] = useState<any>(null);
   const [loadingDriveBackups, setLoadingDriveBackups] = useState(false);
   const [performingBackup, setPerformingBackup] = useState(false);
+  const [restoringBackupId, setRestoringBackupId] = useState<string | null>(null);
   const [updatingSchedule, setUpdatingSchedule] = useState(false);
 
   const itemsPerPage = 10;
@@ -496,6 +497,35 @@ export default function Admin() {
       showToast('Lỗi lưu lịch trình: ' + err.message, 'error');
     } finally {
       setUpdatingSchedule(false);
+    }
+  };
+
+  const handleRestoreFromDrive = async (file: any) => {
+    if (!file.name.startsWith('db_')) {
+      alert('Chức năng khôi phục tự động áp dụng cho bản sao lưu Cơ sở dữ liệu (.sql.gz). Đối với mã nguồn (.tar.gz), anh/chị có thể tải file từ Drive về để đối soát.');
+      return;
+    }
+
+    const confirmMsg = `CẢNH BÁO: Bạn có chắc chắn muốn khôi phục CSDL từ bản sao lưu:\n"${file.name}"?\nToàn bộ dữ liệu hiện tại sẽ được thay thế bằng dữ liệu từ bản sao lưu này.`;
+    if (!window.confirm(confirmMsg)) return;
+
+    setRestoringBackupId(file.id);
+    try {
+      const res = await fetch('/api/admin/backup-drive', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ restoreFileId: file.id })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showToast(`🎉 ${data.message}`, 'success');
+      } else {
+        showToast(`❌ ${data.message}`, 'error');
+      }
+    } catch (err: any) {
+      showToast('Lỗi khi khôi phục: ' + err.message, 'error');
+    } finally {
+      setRestoringBackupId(null);
     }
   };
 
@@ -2029,7 +2059,7 @@ export default function Admin() {
                                     <td style={{ padding: '0.5rem 0.75rem', color: '#64748b' }}>
                                       {new Date(f.createdTime).toLocaleString('vi-VN')}
                                     </td>
-                                    <td style={{ padding: '0.5rem 0.75rem', textAlign: 'right' }}>
+                                    <td style={{ padding: '0.5rem 0.75rem', textAlign: 'right', display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', alignItems: 'center' }}>
                                       {f.webViewLink && (
                                         <a
                                           href={f.webViewLink}
@@ -2039,6 +2069,25 @@ export default function Admin() {
                                         >
                                           Mở Drive ↗
                                         </a>
+                                      )}
+                                      {f.name.startsWith('db_') && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleRestoreFromDrive(f)}
+                                          disabled={restoringBackupId === f.id}
+                                          style={{
+                                            padding: '0.25rem 0.5rem',
+                                            borderRadius: '0.25rem',
+                                            background: '#fef2f2',
+                                            color: '#dc2626',
+                                            border: '1px solid #fecaca',
+                                            fontSize: '0.75rem',
+                                            fontWeight: 600,
+                                            cursor: restoringBackupId === f.id ? 'not-allowed' : 'pointer'
+                                          }}
+                                        >
+                                          {restoringBackupId === f.id ? 'Đang nạp...' : 'Khôi phục'}
+                                        </button>
                                       )}
                                     </td>
                                   </tr>

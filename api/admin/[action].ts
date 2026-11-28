@@ -373,10 +373,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // -------------------------------------------------------------
-    // BACKUP TO GOOGLE DRIVE
+    // BACKUP & RESTORE GOOGLE DRIVE
     // -------------------------------------------------------------
     if (action === 'backup-drive') {
-      const { performBackupToDrive, listDriveBackups } = await import('../_lib/drive-backup.js');
+      const { performBackupToDrive, listDriveBackups, restoreDatabaseFromDrive } = await import('../_lib/drive-backup.js');
 
       if (req.method === 'GET') {
         try {
@@ -395,8 +395,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       if (req.method === 'POST') {
-        const { includeDb = true, includeSource = true, frequencyTag = 'manual', keepCount = 10, schedule } = req.body || {};
+        const { includeDb = true, includeSource = true, frequencyTag = 'manual', keepCount = 10, schedule, restoreFileId } = req.body || {};
         
+        // Nếu là yêu cầu khôi phục Database từ Google Drive
+        if (restoreFileId) {
+          try {
+            const resRestore = await restoreDatabaseFromDrive(restoreFileId);
+            return res.status(200).json(resRestore);
+          } catch (err: any) {
+            return res.status(500).json({ message: 'Lỗi khôi phục cơ sở dữ liệu: ' + err.message });
+          }
+        }
+
         // Nếu chỉ cập nhật lịch trình sao lưu
         if (schedule) {
           await prisma.setting.upsert({

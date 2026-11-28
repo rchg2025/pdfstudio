@@ -240,3 +240,43 @@ export async function listDriveBackups() {
 
   return listRes.data.files || [];
 }
+
+/**
+ * Khôi phục CSDL từ một file backup trên Google Drive về PostgreSQL nội bộ
+ */
+export async function restoreDatabaseFromDrive(fileId: string): Promise<{ success: boolean; message: string }> {
+  const { drive } = await getGoogleDriveClient();
+  const tempPath = `/tmp/restore_${Date.now()}.sql.gz`;
+  const dest = fs.createWriteStream(tempPath);
+
+  try {
+    // 1. Tải file từ Google Drive về /tmp
+    const response = await drive.files.get(
+      { fileId, alt: 'media', supportsAllDrives: true },
+      { responseType: 'stream' }
+    );
+
+    await new Promise((resolve, reject) => {
+      response.data
+        .pipe(dest)
+        .on('finish', () => resolve(true))
+        .on('error', reject);
+    });
+
+    // 2. Chạy giải nén và nạp trực tiếp vào PostgreSQL nội bộ
+    const dbUrl = process.env.DATABASE_URL || 'postgresql://pdfstudio:Nsg%402026@127.0.0.1:5432/pdfstudio';
+    const restoreCmd = `gunzip -c "${tempPath}" | psql "${dbUrl}"`;
+    await execPromise(restoreCmd);
+
+    return {
+      success: true,
+      message: 'Khôi phục cơ sở dữ liệu thành công từ Google Drive!'
+    };
+  } finally {
+    // 3. Xóa ngay file tạm sau khi nạp xong để không tốn dung lượng VPS
+    if (fs.existsSync(tempPath)) {
+      try { fs.unlinkSync(tempPath); } catch {}
+    }
+  }
+}
+
