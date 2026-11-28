@@ -372,6 +372,59 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
+    // -------------------------------------------------------------
+    // BACKUP TO GOOGLE DRIVE
+    // -------------------------------------------------------------
+    if (action === 'backup-drive') {
+      const { performBackupToDrive, listDriveBackups } = await import('../_lib/drive-backup.js');
+
+      if (req.method === 'GET') {
+        try {
+          const files = await listDriveBackups();
+          const lastInfoSetting = await prisma.setting.findUnique({ where: { key: 'lastDriveBackupInfo' } });
+          const scheduleSetting = await prisma.setting.findUnique({ where: { key: 'driveBackupSchedule' } });
+          
+          return res.status(200).json({
+            files,
+            lastInfo: lastInfoSetting?.value ? JSON.parse(lastInfoSetting.value) : null,
+            schedule: scheduleSetting?.value || 'daily'
+          });
+        } catch (err: any) {
+          return res.status(500).json({ message: 'Không thể tải danh sách backup: ' + err.message });
+        }
+      }
+
+      if (req.method === 'POST') {
+        const { includeDb = true, includeSource = true, frequencyTag = 'manual', keepCount = 10, schedule } = req.body || {};
+        
+        // Nếu chỉ cập nhật lịch trình sao lưu
+        if (schedule) {
+          await prisma.setting.upsert({
+            where: { key: 'driveBackupSchedule' },
+            update: { value: schedule },
+            create: { key: 'driveBackupSchedule', value: schedule }
+          });
+          return res.status(200).json({ message: 'Đã cập nhật lịch trình sao lưu thành công!' });
+        }
+
+        try {
+          const result = await performBackupToDrive({
+            includeDb,
+            includeSource,
+            frequencyTag,
+            keepCount: Number(keepCount) || 10
+          });
+
+          return res.status(200).json({
+            message: 'Sao lưu CSDL và mã nguồn lên Google Drive thành công!',
+            result
+          });
+        } catch (err: any) {
+          return res.status(500).json({ message: 'Lỗi sao lưu lên Google Drive: ' + err.message });
+        }
+      }
+    }
+
     return res.status(405).json({ message: 'Method not allowed' });
   } catch (error: any) {
     if (error.message === 'Unauthorized' || error.message === 'Forbidden') {

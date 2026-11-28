@@ -63,6 +63,15 @@ export default function Admin() {
   const [testingGemini, setTestingGemini] = useState(false);
   const [activeSettingsTab, setActiveSettingsTab] = useState('google');
 
+  // Trạng thái sao lưu Google Drive
+  const [backupSchedule, setBackupSchedule] = useState<'daily' | 'weekly' | 'monthly' | 'yearly'>('daily');
+  const [backupKeepCount, setBackupKeepCount] = useState<number>(10);
+  const [driveBackups, setDriveBackups] = useState<any[]>([]);
+  const [lastBackupInfo, setLastBackupInfo] = useState<any>(null);
+  const [loadingDriveBackups, setLoadingDriveBackups] = useState(false);
+  const [performingBackup, setPerformingBackup] = useState(false);
+  const [updatingSchedule, setUpdatingSchedule] = useState(false);
+
   const itemsPerPage = 10;
 
   useEffect(() => {
@@ -74,7 +83,10 @@ export default function Admin() {
     if (activeTab === 'frames') fetchFrames();
     if (activeTab === 'users') fetchUsers();
     if (activeTab === 'orders') fetchOrders();
-    if (activeTab === 'settings') fetchSettings();
+    if (activeTab === 'settings') {
+      fetchSettings();
+      fetchDriveBackups();
+    }
     if (activeTab === 'urls') fetchUrls();
   }, [activeTab]);
 
@@ -413,6 +425,77 @@ export default function Admin() {
       showToast('Lỗi kết nối API', 'error');
     } finally {
       setTestingDrive(false);
+    }
+  };
+
+  const fetchDriveBackups = async () => {
+    setLoadingDriveBackups(true);
+    try {
+      const res = await fetch('/api/admin/backup-drive', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setDriveBackups(data.files || []);
+        if (data.lastInfo) setLastBackupInfo(data.lastInfo);
+        if (data.schedule) setBackupSchedule(data.schedule);
+      }
+    } catch (e) {
+      console.error('Lỗi tải danh sách backup:', e);
+    } finally {
+      setLoadingDriveBackups(false);
+    }
+  };
+
+  const handleRunDriveBackup = async () => {
+    if (!settings.googleDriveFolderId || !settings.googleDriveServiceJson) {
+      showToast('Vui lòng điền và lưu Folder ID & Service Account JSON trước khi sao lưu!', 'error');
+      return;
+    }
+    setPerformingBackup(true);
+    try {
+      const res = await fetch('/api/admin/backup-drive', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({
+          includeDb: true,
+          includeSource: true,
+          frequencyTag: backupSchedule,
+          keepCount: backupKeepCount
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showToast(`✅ ${data.message}\nDB: ${data.result?.dbFileName}\nMã nguồn: ${data.result?.srcFileName}`, 'success');
+        fetchDriveBackups();
+      } else {
+        showToast(`❌ ${data.message}`, 'error');
+      }
+    } catch (err: any) {
+      showToast('Lỗi khi thực hiện sao lưu: ' + err.message, 'error');
+    } finally {
+      setPerformingBackup(false);
+    }
+  };
+
+  const handleSaveBackupSchedule = async () => {
+    setUpdatingSchedule(true);
+    try {
+      const res = await fetch('/api/admin/backup-drive', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ schedule: backupSchedule })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showToast('✅ Đã lưu cấu hình lịch trình sao lưu tự động!', 'success');
+      } else {
+        showToast(`❌ ${data.message}`, 'error');
+      }
+    } catch (err: any) {
+      showToast('Lỗi lưu lịch trình: ' + err.message, 'error');
+    } finally {
+      setUpdatingSchedule(false);
     }
   };
 
@@ -1782,12 +1865,18 @@ export default function Admin() {
                   {activeSettingsTab === 'drive' && (
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', paddingBottom: '0.5rem', flexWrap: 'wrap', gap: '1rem' }}>
-                      <h3 style={{ fontSize: '1.125rem', fontWeight: 600, color: 'var(--primary)' }}>Lưu trữ Google Share Team Drive</h3>
-                      <button type="button" onClick={handleTestDrive} disabled={testingDrive} className="btn" style={{ background: '#dbeafe', color: '#1d4ed8', border: 'none', padding: '0.5rem 1rem', borderRadius: '0.5rem', fontWeight: 600, fontSize: '0.875rem' }}>
-                        {testingDrive ? 'Đang kiểm tra...' : 'Kiểm tra kết nối'}
-                      </button>
+                      <div>
+                        <h3 style={{ fontSize: '1.125rem', fontWeight: 600, color: 'var(--primary)', margin: 0 }}>Lưu trữ Google Share Team Drive</h3>
+                        <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>Dùng cho Upload tài liệu và Sao lưu tự động CSDL & Mã nguồn.</p>
+                      </div>
+                      <div className="flex gap-2">
+                        <button type="button" onClick={handleTestDrive} disabled={testingDrive} className="btn" style={{ background: '#dbeafe', color: '#1d4ed8', border: 'none', padding: '0.5rem 1rem', borderRadius: '0.5rem', fontWeight: 600, fontSize: '0.875rem' }}>
+                          {testingDrive ? 'Đang kiểm tra...' : 'Kiểm tra kết nối'}
+                        </button>
+                      </div>
                     </div>
-                    <div className="grid grid-cols-1 gap-6">
+                    
+                    <div className="grid grid-cols-1 gap-6 mb-8">
                       <div>
                         <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>Folder ID (ID Thư mục)</label>
                         <input type="text" value={settings.googleDriveFolderId} onChange={e => handleSettingChange('googleDriveFolderId', e.target.value)} style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border)', outline: 'none', background: 'var(--bg-primary)', color: 'var(--text-primary)', fontSize: '0.875rem' }} placeholder="1A2B3C..." />
@@ -1795,6 +1884,169 @@ export default function Admin() {
                       <div>
                         <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>Service Account JSON</label>
                         <textarea value={settings.googleDriveServiceJson} onChange={e => handleSettingChange('googleDriveServiceJson', e.target.value)} rows={6} style={{ width: '100%', padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border)', outline: 'none', background: 'var(--bg-primary)', color: 'var(--text-primary)', fontSize: '0.875rem', fontFamily: 'monospace' }} placeholder='{ "type": "service_account", ... }' />
+                      </div>
+                    </div>
+
+                    {/* KHU VỰC SAO LƯU DATABASE & SOURCE CODE TRỰC TIẾP LÊN DRIVE */}
+                    <div style={{ marginTop: '2rem', padding: '1.5rem', borderRadius: '0.75rem', border: '1px solid #bfdbfe', background: '#eff6ff' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
+                        <div>
+                          <h4 style={{ fontSize: '1rem', fontWeight: 700, color: '#1e40af', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <span>☁️</span> Sao Lưu Mã Nguồn & CSDL Lên Google Drive
+                          </h4>
+                          <p style={{ fontSize: '0.8125rem', color: '#3b82f6', marginTop: '0.25rem' }}>
+                            Tự động sao lưu và xóa tệp tạm ngay trên VPS. <strong>Tuyệt đối không lưu bản sao lưu ở VPS</strong> để tiết kiệm 100% dung lượng ổ cứng.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleRunDriveBackup}
+                          disabled={performingBackup}
+                          className="btn"
+                          style={{
+                            background: '#2563eb',
+                            color: '#ffffff',
+                            border: 'none',
+                            padding: '0.625rem 1.25rem',
+                            borderRadius: '0.5rem',
+                            fontWeight: 700,
+                            fontSize: '0.875rem',
+                            boxShadow: '0 2px 4px rgba(37,99,235,0.3)',
+                            cursor: performingBackup ? 'not-allowed' : 'pointer'
+                          }}
+                        >
+                          {performingBackup ? '⏳ Đang Sao Lưu Lên Drive...' : '🚀 Sao Lưu Ngay Bây Giờ'}
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                        <div style={{ background: '#ffffff', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #dbeafe' }}>
+                          <label style={{ display: 'block', fontSize: '0.8125rem', fontWeight: 600, color: '#1e3a8a', marginBottom: '0.5rem' }}>
+                            Chu kỳ sao lưu tự động
+                          </label>
+                          <select
+                            value={backupSchedule}
+                            onChange={e => setBackupSchedule(e.target.value as any)}
+                            style={{ width: '100%', padding: '0.5rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', outline: 'none', fontSize: '0.875rem' }}
+                          >
+                            <option value="daily">Hàng ngày (02:00 Sáng mỗi ngày)</option>
+                            <option value="weekly">Hàng tuần (02:00 Sáng Thứ Hai)</option>
+                            <option value="monthly">Hàng tháng (02:00 Sáng ngày 1 hàng tháng)</option>
+                            <option value="yearly">Hàng năm (02:00 Sáng ngày 1/1 hàng năm)</option>
+                          </select>
+                        </div>
+
+                        <div style={{ background: '#ffffff', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #dbeafe' }}>
+                          <label style={{ display: 'block', fontSize: '0.8125rem', fontWeight: 600, color: '#1e3a8a', marginBottom: '0.5rem' }}>
+                            Số bản mới nhất giữ lại trên Drive
+                          </label>
+                          <select
+                            value={backupKeepCount}
+                            onChange={e => setBackupKeepCount(Number(e.target.value))}
+                            style={{ width: '100%', padding: '0.5rem', borderRadius: '0.375rem', border: '1px solid #cbd5e1', outline: 'none', fontSize: '0.875rem' }}
+                          >
+                            <option value={5}>5 bản sao lưu gần nhất</option>
+                            <option value={10}>10 bản sao lưu gần nhất (Khuyên dùng)</option>
+                            <option value={15}>15 bản sao lưu gần nhất</option>
+                            <option value={20}>20 bản sao lưu gần nhất</option>
+                          </select>
+                        </div>
+
+                        <div style={{ background: '#ffffff', padding: '1rem', borderRadius: '0.5rem', border: '1px solid #dbeafe', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            onClick={handleSaveBackupSchedule}
+                            disabled={updatingSchedule}
+                            className="btn"
+                            style={{
+                              width: '100%',
+                              padding: '0.5rem 1rem',
+                              borderRadius: '0.375rem',
+                              border: '1px solid #2563eb',
+                              background: '#ffffff',
+                              color: '#2563eb',
+                              fontWeight: 600,
+                              fontSize: '0.875rem',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {updatingSchedule ? 'Đang lưu...' : 'Lưu Lịch Trình Tự Động'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {lastBackupInfo && (
+                        <div style={{ marginBottom: '1.25rem', padding: '0.75rem 1rem', borderRadius: '0.5rem', background: '#dcfce7', border: '1px solid #86efac', fontSize: '0.8125rem', color: '#166534' }}>
+                          <strong>✓ Lần sao lưu gần nhất:</strong> {new Date(lastBackupInfo.time).toLocaleString('vi-VN')} ({lastBackupInfo.frequencyTag})
+                          <br />- <strong>CSDL:</strong> {lastBackupInfo.dbFileName} | <strong>Mã nguồn:</strong> {lastBackupInfo.srcFileName}
+                          {lastBackupInfo.purgedCount > 0 && ` | Đã tự động dọn dẹp ${lastBackupInfo.purgedCount} bản cũ vượt quá hạn mức.`}
+                        </div>
+                      )}
+
+                      {/* DANH SÁCH BẢN SAO LƯU TRÊN GOOGLE DRIVE */}
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                          <span style={{ fontWeight: 600, fontSize: '0.875rem', color: '#1e3a8a' }}>
+                            Danh sách tệp sao lưu trên Google Drive ({driveBackups.length} tệp):
+                          </span>
+                          <button
+                            type="button"
+                            onClick={fetchDriveBackups}
+                            disabled={loadingDriveBackups}
+                            style={{ background: 'none', border: 'none', color: '#2563eb', fontSize: '0.8125rem', cursor: 'pointer', textDecoration: 'underline' }}
+                          >
+                            {loadingDriveBackups ? 'Đang tải...' : 'Làm mới danh sách'}
+                          </button>
+                        </div>
+
+                        {loadingDriveBackups ? (
+                          <div style={{ padding: '1rem', textAlign: 'center', color: '#64748b', fontSize: '0.875rem' }}>Đang nạp dữ liệu từ Google Drive...</div>
+                        ) : driveBackups.length === 0 ? (
+                          <div style={{ padding: '1rem', textAlign: 'center', background: '#ffffff', borderRadius: '0.375rem', border: '1px dashed #cbd5e1', color: '#64748b', fontSize: '0.875rem' }}>
+                            Chưa có tệp sao lưu nào trong thư mục Google Drive này. Hãy bấm "Sao Lưu Ngay Bây Giờ" để tạo bản đầu tiên.
+                          </div>
+                        ) : (
+                          <div style={{ maxHeight: '240px', overflowY: 'auto', background: '#ffffff', borderRadius: '0.5rem', border: '1px solid #e2e8f0' }}>
+                            <table style={{ width: '100%', fontSize: '0.8125rem', borderCollapse: 'collapse' }}>
+                              <thead>
+                                <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', textAlign: 'left' }}>
+                                  <th style={{ padding: '0.5rem 0.75rem' }}>Tên tệp</th>
+                                  <th style={{ padding: '0.5rem 0.75rem' }}>Dung lượng</th>
+                                  <th style={{ padding: '0.5rem 0.75rem' }}>Thời gian tạo</th>
+                                  <th style={{ padding: '0.5rem 0.75rem', textAlign: 'right' }}>Thao tác</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {driveBackups.map((f: any) => (
+                                  <tr key={f.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                                    <td style={{ padding: '0.5rem 0.75rem', fontWeight: 500 }}>
+                                      {f.name.startsWith('db_') ? '🗄️ ' : '📦 '}
+                                      {f.name}
+                                    </td>
+                                    <td style={{ padding: '0.5rem 0.75rem', color: '#64748b' }}>
+                                      {f.size ? (Number(f.size) / (1024 * 1024)).toFixed(2) + ' MB' : '--'}
+                                    </td>
+                                    <td style={{ padding: '0.5rem 0.75rem', color: '#64748b' }}>
+                                      {new Date(f.createdTime).toLocaleString('vi-VN')}
+                                    </td>
+                                    <td style={{ padding: '0.5rem 0.75rem', textAlign: 'right' }}>
+                                      {f.webViewLink && (
+                                        <a
+                                          href={f.webViewLink}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          style={{ color: '#2563eb', textDecoration: 'none', fontWeight: 600 }}
+                                        >
+                                          Mở Drive ↗
+                                        </a>
+                                      )}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
