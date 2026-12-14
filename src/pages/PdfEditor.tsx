@@ -1,10 +1,10 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { 
   FileText, RotateCcw, RotateCw, Trash2, Download, RefreshCw, 
   FileBox, Eye, X, Undo, Plus, PlusCircle, ArrowLeft, ArrowRight,
   MoveLeft, MoveRight, Layers, Edit3, Eraser, Type, Image as ImageIcon,
-  Copy, ZoomIn, ZoomOut, MousePointer
+  Copy, ZoomIn, ZoomOut, MousePointer, Bold, Italic, Move, Wand2, Lock, Unlock
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import { PDFDocument, degrees, rgb } from 'pdf-lib';
@@ -27,6 +27,7 @@ export interface TextAnnotation {
   color: string; // hex
   fontFamily: string;
   isBold?: boolean;
+  isItalic?: boolean;
 }
 
 export interface WhiteoutAnnotation {
@@ -45,6 +46,10 @@ export interface ImageAnnotation {
   width: number; // %
   height: number; // %
   dataUrl: string;
+  originalDataUrl?: string;
+  opacity?: number;
+  transparentWhite?: boolean;
+  aspectRatio?: number;
 }
 
 export interface PageItem {
@@ -85,13 +90,38 @@ export default function PdfEditor() {
   const [editorTool, setEditorTool] = useState<'select' | 'text' | 'whiteout' | 'image'>('select');
   const [textColor, setTextColor] = useState<string>('#000000');
   const [textSize, setTextSize] = useState<number>(14);
+  const [textFontFamily, setTextFontFamily] = useState<string>('Times New Roman');
+  const [textBold, setTextBold] = useState<boolean>(false);
+  const [textItalic, setTextItalic] = useState<boolean>(false);
   const [whiteoutColor] = useState<string>('#FFFFFF');
   const [canvasZoom, setCanvasZoom] = useState<number>(100);
+
+  // Phần tử đang được chọn để chỉnh sửa / kéo / resize
+  const [selectedAnno, setSelectedAnno] = useState<{ type: 'text' | 'image' | 'whiteout'; id: string } | null>(null);
+  const [keepAspectRatio, setKeepAspectRatio] = useState<boolean>(true);
+  const [pendingStamp, setPendingStamp] = useState<{ dataUrl: string; aspectRatio: number } | null>(null);
 
   // Kéo thả tạo hộp Whiteout
   const [isDrawingWhiteout, setIsDrawingWhiteout] = useState(false);
   const [whiteoutStart, setWhiteoutStart] = useState<{ x: number; y: number } | null>(null);
   const [currentWhiteoutBox, setCurrentWhiteoutBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+
+  // Tương tác kéo thả / thay đổi kích thước phần tử (Mouse & Touch via Pointer Events)
+  const interactionRef = useRef<{
+    mode: 'move' | 'resize';
+    type: 'text' | 'image' | 'whiteout';
+    id: string;
+    handle?: 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'w' | 'e';
+    startClientX: number;
+    startClientY: number;
+    startX: number;
+    startY: number;
+    startW: number;
+    startH: number;
+    aspectRatio?: number;
+    wasAlreadySelected?: boolean;
+    hasMoved?: boolean;
+  } | null>(null);
 
   // Xem trước Modal phóng to
   const [previewPage, setPreviewPage] = useState<PageItem | null>(null);
@@ -105,6 +135,8 @@ export default function PdfEditor() {
   const insertAtFileInputRef = useRef<HTMLInputElement>(null);
   const stampImageInputRef = useRef<HTMLInputElement>(null);
   const canvasContainerRef = useRef<HTMLDivElement>(null);
+  const canvasSurfaceRef = useRef<HTMLDivElement>(null);
+  const [newlyAddedTextId, setNewlyAddedTextId] = useState<string | null>(null);
 
   // 1. TẢI FILE PDF ĐẦU TIÊN
   const handleInitialFileSelect = (files: FileList | null) => {
@@ -385,24 +417,373 @@ export default function PdfEditor() {
 
   // 4. CANVAS BIÊN TẬP TRỰC TIẾP TRÊN TRANG (Whiteout, Text, Image)
   const activePage = pages[selectedPageIndex] || null;
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
+
+  const selectedTextAnno =
+    activePage && selectedAnno?.type === 'text'
+      ? activePage.textAnnotations.find(t => t.id === selectedAnno.id) || null
+      : null;
+
+  const selectedImageAnno =
+    activePage && selectedAnno?.type === 'image'
+      ? activePage.imageAnnotations.find(img => img.id === selectedAnno.id) || null
+      : null;
+
+  const selectedWhiteoutAnno =
+    activePage && selectedAnno?.type === 'whiteout'
+      ? activePage.whiteouts.find(w => w.id === selectedAnno.id) || null
+      : null;
+
+  // Cập nhật thuộc tính bất kỳ của Text Annotation
+  const updateTextAnnotationProps = (textId: string, patch: Partial<TextAnnotation>) => {
+    setPages(prev =>
+      prev.map((page, idx) => {
+        if (idx !== selectedPageIndex) return page;
+        return {
+          ...page,
+          textAnnotations: page.textAnnotations.map(t =>
+            t.id === textId ? { ...t, ...patch } : t
+          )
+        };
+      })
+    );
+  };
+
+  // Cập nhật thuộc tính của Image Annotation
+  const updateImageAnnotationProps = (imgId: string, patch: Partial<ImageAnnotation>) => {
+    setPages(prev =>
+      prev.map((page, idx) => {
+        if (idx !== selectedPageIndex) return page;
+        return {
+          ...page,
+          imageAnnotations: page.imageAnnotations.map(img =>
+            img.id === imgId ? { ...img, ...patch } : img
+          )
+        };
+      })
+    );
+  };
+
+  // Xử lý xóa nền trắng cho ảnh con dấu / chữ ký
+  const makeTransparentWhitePng = (sourceDataUrl: string): Promise<string> => {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth || img.width;
+        canvas.height = img.naturalHeight || img.height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(sourceDataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0);
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const data = imgData.data;
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+          if (r > 215 && g > 215 && b > 215) {
+            data[i + 3] = 0;
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+        resolve(canvas.toDataURL('image/png'));
+      };
+      img.onerror = () => resolve(sourceDataUrl);
+      img.src = sourceDataUrl;
+    });
+  };
+
+  // Chuyển ảnh upload bất kỳ (PNG/JPG/WebP) sang PNG DataURL và lấy đúng tỷ lệ khung hình
+  const normalizeUploadedImage = (file: File): Promise<{ dataUrl: string; aspectRatio: number }> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const src = ev.target?.result as string;
+        const img = new Image();
+        img.onload = () => {
+          const w = img.naturalWidth || 300;
+          const h = img.naturalHeight || 200;
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve({ dataUrl: src, aspectRatio: w / h });
+            return;
+          }
+          ctx.drawImage(img, 0, 0);
+          resolve({
+            dataUrl: canvas.toDataURL('image/png'),
+            aspectRatio: w / h
+          });
+        };
+        img.onerror = () => reject(new Error('Không đọc được định dạng ảnh này.'));
+        img.src = src;
+      };
+      reader.onerror = () => reject(new Error('Không thể đọc file ảnh.'));
+      reader.readAsDataURL(file);
+    });
+  };
+
+  // Chuyển đổi delta từ màn hình về tọa độ % trên bề mặt trang (tính cả zoom & rotation)
+  const screenDeltaToSurfacePercent = (dx: number, dy: number) => {
+    if (!activePage) return { dxPct: 0, dyPct: 0 };
+    const surfW = activePage.width * (canvasZoom / 100);
+    const surfH = activePage.height * (canvasZoom / 100);
+    const rot = ((activePage.rotation % 360) + 360) % 360;
+    let localDx = dx;
+    let localDy = dy;
+    if (rot === 90) {
+      localDx = dy;
+      localDy = -dx;
+    } else if (rot === 180) {
+      localDx = -dx;
+      localDy = -dy;
+    } else if (rot === 270) {
+      localDx = -dy;
+      localDy = dx;
+    }
+    return {
+      dxPct: (localDx / surfW) * 100,
+      dyPct: (localDy / surfH) * 100
+    };
+  };
+
+  // Bắt đầu kéo hoặc thay đổi kích thước phần tử
+  const startAnnotationInteraction = (
+    e: React.PointerEvent,
+    mode: 'move' | 'resize',
+    type: 'text' | 'image' | 'whiteout',
+    id: string,
+    handle?: 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'w' | 'e'
+  ) => {
+    e.stopPropagation();
+    if (!activePage) return;
+
+    const wasAlreadySelected = selectedAnno?.type === type && selectedAnno?.id === id;
+    setSelectedAnno({ type, id });
+    if (type !== 'text') setEditingTextId(null);
+
+    let startX = 0;
+    let startY = 0;
+    let startW = 0;
+    let startH = 0;
+    let aspectRatio: number | undefined;
+
+    if (type === 'text') {
+      const target = activePage.textAnnotations.find(t => t.id === id);
+      if (!target) return;
+      startX = target.x;
+      startY = target.y;
+    } else if (type === 'image') {
+      const target = activePage.imageAnnotations.find(i => i.id === id);
+      if (!target) return;
+      startX = target.x;
+      startY = target.y;
+      startW = target.width;
+      startH = target.height;
+      aspectRatio = target.aspectRatio || (target.width * activePage.width) / Math.max(1, target.height * activePage.height);
+    } else if (type === 'whiteout') {
+      const target = activePage.whiteouts.find(w => w.id === id);
+      if (!target) return;
+      startX = target.x;
+      startY = target.y;
+      startW = target.width;
+      startH = target.height;
+    }
+
+    interactionRef.current = {
+      mode,
+      type,
+      id,
+      handle,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startX,
+      startY,
+      startW,
+      startH,
+      aspectRatio,
+      wasAlreadySelected,
+      hasMoved: false
+    };
+  };
+
+  // Theo dõi kéo thả / resize toàn cục qua window pointer events
+  useEffect(() => {
+    const handlePointerMove = (e: PointerEvent) => {
+      const act = interactionRef.current;
+      if (!act || !activePage) return;
+
+      const rawDx = e.clientX - act.startClientX;
+      const rawDy = e.clientY - act.startClientY;
+      if (Math.hypot(rawDx, rawDy) > 3) {
+        act.hasMoved = true;
+      }
+
+      const { dxPct, dyPct } = screenDeltaToSurfacePercent(rawDx, rawDy);
+
+      if (act.mode === 'move') {
+        if (act.type === 'text') {
+          const nextX = Math.max(0, Math.min(95, act.startX + dxPct));
+          const nextY = Math.max(0, Math.min(96, act.startY + dyPct));
+          updateTextAnnotationProps(act.id, { x: nextX, y: nextY });
+        } else if (act.type === 'image') {
+          const nextX = Math.max(0, Math.min(100 - act.startW, act.startX + dxPct));
+          const nextY = Math.max(0, Math.min(100 - act.startH, act.startY + dyPct));
+          updateImageAnnotationProps(act.id, { x: nextX, y: nextY });
+        } else if (act.type === 'whiteout') {
+          const nextX = Math.max(0, Math.min(100 - act.startW, act.startX + dxPct));
+          const nextY = Math.max(0, Math.min(100 - act.startH, act.startY + dyPct));
+          setPages(prev =>
+            prev.map((page, idx) =>
+              idx !== selectedPageIndex
+                ? page
+                : {
+                    ...page,
+                    whiteouts: page.whiteouts.map(w =>
+                      w.id === act.id ? { ...w, x: nextX, y: nextY } : w
+                    )
+                  }
+            )
+          );
+        }
+      } else if (act.mode === 'resize' && act.handle) {
+        const minW = 3;
+        const minH = 2;
+        let nextX = act.startX;
+        let nextY = act.startY;
+        let nextW = act.startW;
+        let nextH = act.startH;
+
+        const h = act.handle;
+        if (h.includes('e')) {
+          nextW = Math.max(minW, Math.min(100 - act.startX, act.startW + dxPct));
+        }
+        if (h.includes('s')) {
+          nextH = Math.max(minH, Math.min(100 - act.startY, act.startH + dyPct));
+        }
+        if (h.includes('w')) {
+          const maxDelta = act.startW - minW;
+          const clampedDx = Math.max(-act.startX, Math.min(maxDelta, dxPct));
+          nextX = act.startX + clampedDx;
+          nextW = act.startW - clampedDx;
+        }
+        if (h.includes('n')) {
+          const maxDelta = act.startH - minH;
+          const clampedDy = Math.max(-act.startY, Math.min(maxDelta, dyPct));
+          nextY = act.startY + clampedDy;
+          nextH = act.startH - clampedDy;
+        }
+
+        // Giữ tỷ lệ khung hình khi kéo ở 4 góc cho Ảnh/Dấu
+        if (
+          act.type === 'image' &&
+          keepAspectRatio &&
+          act.aspectRatio &&
+          (h === 'nw' || h === 'ne' || h === 'sw' || h === 'se')
+        ) {
+          const pageRatio = activePage.width / activePage.height;
+          // height% = (width% * pageRatio) / aspectRatio
+          const computedH = (nextW * pageRatio) / act.aspectRatio;
+          if (h.includes('n')) {
+            const bottom = act.startY + act.startH;
+            nextH = Math.max(minH, computedH);
+            nextY = bottom - nextH;
+            if (nextY < 0) {
+              nextY = 0;
+              nextH = bottom;
+              nextW = (nextH * act.aspectRatio) / pageRatio;
+              if (h.includes('w')) nextX = act.startX + act.startW - nextW;
+            }
+          } else {
+            nextH = Math.max(minH, Math.min(100 - nextY, computedH));
+            nextW = (nextH * act.aspectRatio) / pageRatio;
+            if (h.includes('w')) nextX = act.startX + act.startW - nextW;
+          }
+        }
+
+        if (act.type === 'image') {
+          updateImageAnnotationProps(act.id, { x: nextX, y: nextY, width: nextW, height: nextH });
+        } else if (act.type === 'whiteout') {
+          setPages(prev =>
+            prev.map((page, idx) =>
+              idx !== selectedPageIndex
+                ? page
+                : {
+                    ...page,
+                    whiteouts: page.whiteouts.map(w =>
+                      w.id === act.id ? { ...w, x: nextX, y: nextY, width: nextW, height: nextH } : w
+                    )
+                  }
+            )
+          );
+        }
+      }
+    };
+
+    const handlePointerUp = () => {
+      const act = interactionRef.current;
+      if (act && act.type === 'text' && act.mode === 'move' && act.wasAlreadySelected && !act.hasMoved) {
+        setEditingTextId(act.id);
+      }
+      interactionRef.current = null;
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+    };
+  }, [activePage, canvasZoom, keepAspectRatio, selectedPageIndex]);
+
+  // Phím tắt Delete để xóa phần tử đang chọn & Escape để bỏ chọn
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (activeTab !== 'canvas' || !selectedAnno) return;
+      const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+        if (e.key === 'Escape') {
+          (e.target as HTMLElement).blur();
+          setEditingTextId(null);
+        }
+        return;
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        removeAnnotation(selectedAnno.type, selectedAnno.id);
+      } else if (e.key === 'Escape') {
+        setSelectedAnno(null);
+        setEditingTextId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeTab, selectedAnno, selectedPageIndex]);
 
   // Bấm vào mặt trang canvas
   const handleCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!activePage || activePage.isDeleted) return;
-    if (editorTool === 'text') {
-      const rect = e.currentTarget.getBoundingClientRect();
-      const xPercent = ((e.clientX - rect.left) / rect.width) * 100;
-      const yPercent = ((e.clientY - rect.top) / rect.height) * 100;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const xPercent = ((e.clientX - rect.left) / rect.width) * 100;
+    const yPercent = ((e.clientY - rect.top) / rect.height) * 100;
 
+    if (editorTool === 'text') {
+      const newId = `txt_${Date.now()}`;
       const newText: TextAnnotation = {
-        id: `txt_${Date.now()}`,
-        x: Math.max(2, Math.min(90, xPercent)),
-        y: Math.max(2, Math.min(95, yPercent)),
-        text: 'Nhập văn bản mới tại đây...',
+        id: newId,
+        x: Math.max(2, Math.min(88, xPercent)),
+        y: Math.max(2, Math.min(94, yPercent)),
+        text: 'Nhập văn bản mới...',
         fontSize: textSize,
         color: textColor,
-        fontFamily: 'Arial',
-        isBold: false
+        fontFamily: textFontFamily,
+        isBold: textBold,
+        isItalic: textItalic
       };
 
       setPages(prev => {
@@ -410,7 +791,37 @@ export default function PdfEditor() {
         copy[selectedPageIndex].textAnnotations.push(newText);
         return copy;
       });
+      setSelectedAnno({ type: 'text', id: newId });
+      setEditingTextId(newId);
+      setNewlyAddedTextId(newId);
       setEditorTool('select');
+    } else if (editorTool === 'image' && pendingStamp) {
+      const defaultW = 22;
+      const pageRatio = activePage.width / activePage.height;
+      const defaultH = Math.max(4, Math.min(60, (defaultW * pageRatio) / pendingStamp.aspectRatio));
+      const newId = `stamp_${Date.now()}`;
+      const newImg: ImageAnnotation = {
+        id: newId,
+        x: Math.max(0, Math.min(100 - defaultW, xPercent - defaultW / 2)),
+        y: Math.max(0, Math.min(100 - defaultH, yPercent - defaultH / 2)),
+        width: defaultW,
+        height: defaultH,
+        dataUrl: pendingStamp.dataUrl,
+        originalDataUrl: pendingStamp.dataUrl,
+        opacity: 1,
+        transparentWhite: false,
+        aspectRatio: pendingStamp.aspectRatio
+      };
+      setPages(prev => {
+        const copy = [...prev];
+        copy[selectedPageIndex].imageAnnotations.push(newImg);
+        return copy;
+      });
+      setSelectedAnno({ type: 'image', id: newId });
+      setEditorTool('select');
+    } else if (editorTool === 'select') {
+      setSelectedAnno(null);
+      setEditingTextId(null);
     }
   };
 
@@ -448,8 +859,9 @@ export default function PdfEditor() {
     }
 
     if (currentWhiteoutBox.w > 1 && currentWhiteoutBox.h > 0.5) {
+      const newId = `wo_${Date.now()}`;
       const newBox: WhiteoutAnnotation = {
-        id: `wo_${Date.now()}`,
+        id: newId,
         x: currentWhiteoutBox.x,
         y: currentWhiteoutBox.y,
         width: currentWhiteoutBox.w,
@@ -461,6 +873,7 @@ export default function PdfEditor() {
         copy[selectedPageIndex].whiteouts.push(newBox);
         return copy;
       });
+      setSelectedAnno({ type: 'whiteout', id: newId });
     }
 
     setIsDrawingWhiteout(false);
@@ -470,15 +883,45 @@ export default function PdfEditor() {
 
   // Cập nhật text của Text Annotation
   const updateTextAnnotation = (textId: string, newText: string) => {
-    setPages(prev => {
-      const copy = [...prev];
-      const page = copy[selectedPageIndex];
-      const target = page.textAnnotations.find(t => t.id === textId);
-      if (target) {
-        target.text = newText;
-      }
-      return copy;
-    });
+    updateTextAnnotationProps(textId, { text: newText });
+  };
+
+  // Nhân bản annotation đang chọn
+  const duplicateSelectedAnnotation = () => {
+    if (!activePage || !selectedAnno) return;
+    if (selectedAnno.type === 'text') {
+      const src = activePage.textAnnotations.find(t => t.id === selectedAnno.id);
+      if (!src) return;
+      const newId = `txt_${Date.now()}`;
+      const clone: TextAnnotation = {
+        ...src,
+        id: newId,
+        x: Math.min(90, src.x + 2.5),
+        y: Math.min(94, src.y + 2.5)
+      };
+      setPages(prev => {
+        const copy = [...prev];
+        copy[selectedPageIndex].textAnnotations.push(clone);
+        return copy;
+      });
+      setSelectedAnno({ type: 'text', id: newId });
+    } else if (selectedAnno.type === 'image') {
+      const src = activePage.imageAnnotations.find(i => i.id === selectedAnno.id);
+      if (!src) return;
+      const newId = `stamp_${Date.now()}`;
+      const clone: ImageAnnotation = {
+        ...src,
+        id: newId,
+        x: Math.min(100 - src.width, src.x + 3),
+        y: Math.min(100 - src.height, src.y + 3)
+      };
+      setPages(prev => {
+        const copy = [...prev];
+        copy[selectedPageIndex].imageAnnotations.push(clone);
+        return copy;
+      });
+      setSelectedAnno({ type: 'image', id: newId });
+    }
   };
 
   // Xóa annotation (Text, Whiteout, Image)
@@ -486,6 +929,7 @@ export default function PdfEditor() {
     setPages(prev => {
       const copy = [...prev];
       const page = copy[selectedPageIndex];
+      if (!page) return prev;
       if (type === 'text') {
         page.textAnnotations = page.textAnnotations.filter(t => t.id !== id);
       } else if (type === 'whiteout') {
@@ -495,31 +939,91 @@ export default function PdfEditor() {
       }
       return copy;
     });
+    if (selectedAnno?.id === id) setSelectedAnno(null);
+    if (editingTextId === id) setEditingTextId(null);
   };
 
-  // Chèn con dấu / chữ ký / hình ảnh
-  const handleStampImageChosen = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Chèn con dấu / chữ ký / hình ảnh giữ nguyên tỷ lệ thực & cho phép kéo/resize
+  const handleStampImageChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file || !activePage) return;
-    const blobUrl = URL.createObjectURL(file);
 
-    const newImg: ImageAnnotation = {
-      id: `stamp_${Date.now()}`,
-      x: 35,
-      y: 40,
-      width: 25,
-      height: 15,
-      dataUrl: blobUrl
-    };
+    try {
+      const { dataUrl, aspectRatio } = await normalizeUploadedImage(file);
+      setPendingStamp({ dataUrl, aspectRatio });
 
-    setPages(prev => {
-      const copy = [...prev];
-      copy[selectedPageIndex].imageAnnotations.push(newImg);
-      return copy;
+      const defaultW = 22;
+      const pageRatio = activePage.width / activePage.height;
+      const defaultH = Math.max(4, Math.min(60, (defaultW * pageRatio) / aspectRatio));
+      const newId = `stamp_${Date.now()}`;
+
+      const newImg: ImageAnnotation = {
+        id: newId,
+        x: Math.max(5, 50 - defaultW / 2),
+        y: Math.max(5, 50 - defaultH / 2),
+        width: defaultW,
+        height: defaultH,
+        dataUrl,
+        originalDataUrl: dataUrl,
+        opacity: 1,
+        transparentWhite: false,
+        aspectRatio
+      };
+
+      setPages(prev => {
+        const copy = [...prev];
+        copy[selectedPageIndex].imageAnnotations.push(newImg);
+        return copy;
+      });
+      setSelectedAnno({ type: 'image', id: newId });
+      setEditorTool('select');
+    } catch (err: any) {
+      showAlert(err?.message || 'Không thể tải ảnh/con dấu.');
+    }
+  };
+
+  // Render text có font/đậm/nghiêng tùy chỉnh sang PNG nét cao (4x DPI) để xuất PDF chuẩn xác 100% tiếng Việt
+  const renderStyledTextToPng = async (
+    txt: TextAnnotation
+  ): Promise<{ bytes: ArrayBuffer; widthPt: number; heightPt: number; padTopPt: number } | null> => {
+    if (!txt.text) return null;
+    const scale = 4;
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    const fontCss = `${txt.isItalic ? 'italic ' : ''}${txt.isBold ? '700 ' : '400 '}${txt.fontSize * scale}px "${txt.fontFamily}", sans-serif`;
+    ctx.font = fontCss;
+
+    const lines = txt.text.split(/\r?\n/);
+    const maxLineW = Math.max(...lines.map(l => ctx.measureText(l || ' ').width), 10);
+    const lineHeightPx = txt.fontSize * scale * 1.25;
+    const padX = Math.ceil(2 * scale);
+    const padTop = Math.ceil(txt.fontSize * scale * 0.08);
+    const padBottom = Math.ceil(txt.fontSize * scale * 0.22);
+
+    canvas.width = Math.ceil(maxLineW + padX * 2);
+    canvas.height = Math.ceil(lines.length * lineHeightPx + padTop + padBottom);
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.font = fontCss;
+    ctx.fillStyle = txt.color;
+    ctx.textBaseline = 'top';
+
+    lines.forEach((line, i) => {
+      ctx.fillText(line, padX, padTop + i * lineHeightPx);
     });
 
-    e.target.value = '';
-    setEditorTool('select');
+    const blob: Blob | null = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) return null;
+    const bytes = await blob.arrayBuffer();
+    return {
+      bytes,
+      widthPt: canvas.width / scale,
+      heightPt: canvas.height / scale,
+      padTopPt: padTop / scale
+    };
   };
 
   // 5. XUẤT FILE PDF CUỐI CÙNG (ENGINE XUẤT CHUẨN VECTOR VỚI NHÚNG FONT)
@@ -633,35 +1137,61 @@ export default function PdfEditor() {
               x: imgX,
               y: imgY,
               width: imgW,
-              height: imgH
+              height: imgH,
+              opacity: imgAnno.opacity ?? 1
             });
           } catch (e) {
             console.error('Lỗi nhúng ảnh vào PDF:', e);
           }
         }
 
-        // 3. Vẽ chữ (Text Annotations)
+        // 3. Vẽ chữ (Text Annotations - hỗ trợ đầy đủ Font, Cỡ chữ, Đậm, Nghiêng, Tiếng Việt)
         for (const txt of p.textAnnotations) {
           if (!txt.text.trim()) continue;
           const textX = (txt.x / 100) * pWidth;
-          const textY = pHeight - (txt.y / 100) * pHeight - txt.fontSize;
 
-          // Parse hex color sang rgb 0-1
-          const hex = txt.color.replace('#', '');
-          const r = parseInt(hex.substring(0, 2) || '0', 16) / 255;
-          const g = parseInt(hex.substring(2, 4) || '0', 16) / 255;
-          const b = parseInt(hex.substring(4, 6) || '0', 16) / 255;
+          // Dùng font vector Roboto khi đúng font Roboto Regular 1 dòng, còn lại render PNG 4x DPI chuẩn xác 100% font & style
+          const canUseVectorRoboto =
+            txt.fontFamily === 'Roboto' &&
+            !txt.isBold &&
+            !txt.isItalic &&
+            customFont &&
+            !txt.text.includes('\n');
+
+          if (canUseVectorRoboto) {
+            const textY = pHeight - (txt.y / 100) * pHeight - txt.fontSize * 0.92;
+            const hex = txt.color.replace('#', '');
+            const r = parseInt(hex.substring(0, 2) || '0', 16) / 255;
+            const g = parseInt(hex.substring(2, 4) || '0', 16) / 255;
+            const b = parseInt(hex.substring(4, 6) || '0', 16) / 255;
+            try {
+              pdfPage.drawText(txt.text, {
+                x: textX,
+                y: textY,
+                size: txt.fontSize,
+                font: customFont,
+                color: rgb(r, g, b)
+              });
+              continue;
+            } catch (e) {
+              console.warn('Fallback PNG text render:', e);
+            }
+          }
 
           try {
-            pdfPage.drawText(txt.text, {
-              x: textX,
-              y: textY,
-              size: txt.fontSize,
-              font: customFont || undefined,
-              color: rgb(r, g, b)
-            });
+            const rendered = await renderStyledTextToPng(txt);
+            if (rendered) {
+              const pngImg = await newPdf.embedPng(rendered.bytes);
+              const imgY = pHeight - (txt.y / 100) * pHeight - rendered.heightPt + rendered.padTopPt;
+              pdfPage.drawImage(pngImg, {
+                x: textX,
+                y: imgY,
+                width: rendered.widthPt,
+                height: rendered.heightPt
+              });
+            }
           } catch (e) {
-            console.warn('Lỗi vẽ text tiếng Việt:', e);
+            console.warn('Lỗi vẽ text lên PDF:', e);
           }
         }
       }
@@ -957,49 +1487,264 @@ export default function PdfEditor() {
                       <Type size={16} /> Thêm chữ mới
                     </button>
                     <button 
-                      className={`canvas-tool-btn`}
+                      className={`canvas-tool-btn ${editorTool === 'image' ? 'active' : ''}`}
                       onClick={() => stampImageInputRef.current?.click()}
-                      title="Chèn ảnh / Con dấu / Chữ ký"
+                      title="Tải ảnh / Con dấu / Chữ ký để chèn vào trang"
                     >
                       <ImageIcon size={16} /> Chèn ảnh/Dấu
                     </button>
+                    {pendingStamp && (
+                      <button
+                        className={`canvas-tool-btn ${editorTool === 'image' ? 'active' : ''}`}
+                        onClick={() => setEditorTool('image')}
+                        title="Bấm vào vị trí bất kỳ trên trang để đặt thêm bản sao của ảnh/dấu vừa tải"
+                      >
+                        <Plus size={15} /> Đặt dấu vừa chọn
+                      </button>
+                    )}
                   </div>
                 </div>
 
                 {/* Tùy chỉnh thuộc tính (Properties) */}
                 <div className="canvas-bar-right">
-                  {editorTool === 'text' && (
-                    <div className="tool-prop-group">
-                      <span className="prop-label">Cỡ chữ:</span>
-                      <select 
-                        className="prop-select" 
-                        value={textSize} 
-                        onChange={(e) => setTextSize(Number(e.target.value))}
+                  {(editorTool === 'text' || selectedTextAnno) && (
+                    <div className="tool-prop-group text-props-bar">
+                      <select
+                        className="prop-select prop-font-select"
+                        value={selectedTextAnno ? selectedTextAnno.fontFamily : textFontFamily}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setTextFontFamily(val);
+                          if (selectedTextAnno) {
+                            updateTextAnnotationProps(selectedTextAnno.id, { fontFamily: val });
+                          }
+                        }}
+                        title="Chọn phông chữ"
                       >
-                        <option value={10}>10 pt</option>
-                        <option value={12}>12 pt</option>
-                        <option value={14}>14 pt (Chuẩn)</option>
-                        <option value={16}>16 pt</option>
-                        <option value={18}>18 pt</option>
-                        <option value={24}>24 pt (Tiêu đề)</option>
-                        <option value={32}>32 pt</option>
+                        <option value="Times New Roman" style={{ fontFamily: 'Times New Roman' }}>Times New Roman</option>
+                        <option value="Arial" style={{ fontFamily: 'Arial' }}>Arial</option>
+                        <option value="Roboto" style={{ fontFamily: 'Roboto' }}>Roboto</option>
+                        <option value="Tahoma" style={{ fontFamily: 'Tahoma' }}>Tahoma</option>
+                        <option value="Courier New" style={{ fontFamily: 'Courier New' }}>Courier New</option>
                       </select>
 
-                      <span className="prop-label">Màu chữ:</span>
+                      <div className="size-stepper" title="Kích thước chữ (pt)">
+                        <button
+                          type="button"
+                          className="stepper-btn"
+                          onClick={() => {
+                            const cur = selectedTextAnno ? selectedTextAnno.fontSize : textSize;
+                            const next = Math.max(6, cur - 1);
+                            setTextSize(next);
+                            if (selectedTextAnno) updateTextAnnotationProps(selectedTextAnno.id, { fontSize: next });
+                          }}
+                        >
+                          -
+                        </button>
+                        <input
+                          type="number"
+                          min={6}
+                          max={96}
+                          className="prop-size-input"
+                          value={selectedTextAnno ? selectedTextAnno.fontSize : textSize}
+                          onChange={(e) => {
+                            const val = Math.max(6, Math.min(96, Number(e.target.value) || 12));
+                            setTextSize(val);
+                            if (selectedTextAnno) updateTextAnnotationProps(selectedTextAnno.id, { fontSize: val });
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="stepper-btn"
+                          onClick={() => {
+                            const cur = selectedTextAnno ? selectedTextAnno.fontSize : textSize;
+                            const next = Math.min(96, cur + 1);
+                            setTextSize(next);
+                            if (selectedTextAnno) updateTextAnnotationProps(selectedTextAnno.id, { fontSize: next });
+                          }}
+                        >
+                          +
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        className={`prop-style-btn ${(selectedTextAnno ? selectedTextAnno.isBold : textBold) ? 'active' : ''}`}
+                        onClick={() => {
+                          const next = !(selectedTextAnno ? selectedTextAnno.isBold : textBold);
+                          setTextBold(next);
+                          if (selectedTextAnno) updateTextAnnotationProps(selectedTextAnno.id, { isBold: next });
+                        }}
+                        title="In đậm"
+                      >
+                        <Bold size={14} />
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`prop-style-btn ${(selectedTextAnno ? selectedTextAnno.isItalic : textItalic) ? 'active' : ''}`}
+                        onClick={() => {
+                          const next = !(selectedTextAnno ? selectedTextAnno.isItalic : textItalic);
+                          setTextItalic(next);
+                          if (selectedTextAnno) updateTextAnnotationProps(selectedTextAnno.id, { isItalic: next });
+                        }}
+                        title="In nghiêng"
+                      >
+                        <Italic size={14} />
+                      </button>
+
                       <input 
                         type="color" 
                         className="prop-color-input" 
-                        value={textColor} 
-                        onChange={(e) => setTextColor(e.target.value)} 
+                        value={selectedTextAnno ? selectedTextAnno.color : textColor} 
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setTextColor(val);
+                          if (selectedTextAnno) updateTextAnnotationProps(selectedTextAnno.id, { color: val });
+                        }} 
                         title="Chọn màu chữ"
                       />
+
+                      {selectedTextAnno && (
+                        <>
+                          <button
+                            type="button"
+                            className="prop-action-btn"
+                            onClick={duplicateSelectedAnnotation}
+                            title="Nhân bản chữ"
+                          >
+                            <Copy size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="prop-action-btn danger"
+                            onClick={() => removeAnnotation('text', selectedTextAnno.id)}
+                            title="Xóa chữ này"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
 
-                  {editorTool === 'whiteout' && (
+                  {selectedImageAnno && (
+                    <div className="tool-prop-group image-props-bar">
+                      <span className="prop-label">Rộng:</span>
+                      <input
+                        type="range"
+                        min={4}
+                        max={90}
+                        step={1}
+                        className="prop-range-input"
+                        value={Math.round(selectedImageAnno.width)}
+                        onChange={(e) => {
+                          const newW = Number(e.target.value);
+                          if (keepAspectRatio && activePage) {
+                            const ratio = selectedImageAnno.aspectRatio || 1.5;
+                            const pageRatio = activePage.width / activePage.height;
+                            const newH = Math.max(2, Math.min(95, (newW * pageRatio) / ratio));
+                            updateImageAnnotationProps(selectedImageAnno.id, { width: newW, height: newH });
+                          } else {
+                            updateImageAnnotationProps(selectedImageAnno.id, { width: newW });
+                          }
+                        }}
+                        title="Điều chỉnh kích thước ảnh/dấu"
+                      />
+                      <span className="prop-value-badge">{Math.round(selectedImageAnno.width)}%</span>
+
+                      <button
+                        type="button"
+                        className={`prop-style-btn ${keepAspectRatio ? 'active' : ''}`}
+                        onClick={() => setKeepAspectRatio(v => !v)}
+                        title={keepAspectRatio ? 'Đang khóa tỷ lệ ảnh' : 'Đang mở khóa co giãn tự do'}
+                      >
+                        {keepAspectRatio ? <Lock size={14} /> : <Unlock size={14} />}
+                      </button>
+
+                      <span className="prop-label">Độ mờ:</span>
+                      <select
+                        className="prop-select"
+                        value={Math.round((selectedImageAnno.opacity ?? 1) * 100)}
+                        onChange={(e) =>
+                          updateImageAnnotationProps(selectedImageAnno.id, {
+                            opacity: Number(e.target.value) / 100
+                          })
+                        }
+                        title="Độ đậm nhạt"
+                      >
+                        <option value={100}>100%</option>
+                        <option value={85}>85%</option>
+                        <option value={70}>70%</option>
+                        <option value={50}>50%</option>
+                      </select>
+
+                      <button
+                        type="button"
+                        className={`prop-style-btn with-text ${selectedImageAnno.transparentWhite ? 'active' : ''}`}
+                        onClick={async () => {
+                          const nextTransparent = !selectedImageAnno.transparentWhite;
+                          const orig = selectedImageAnno.originalDataUrl || selectedImageAnno.dataUrl;
+                          const nextDataUrl = nextTransparent
+                            ? await makeTransparentWhitePng(orig)
+                            : orig;
+                          updateImageAnnotationProps(selectedImageAnno.id, {
+                            transparentWhite: nextTransparent,
+                            originalDataUrl: orig,
+                            dataUrl: nextDataUrl
+                          });
+                        }}
+                        title="Tự động lọc nền giấy trắng cho con dấu / chữ ký"
+                      >
+                        <Wand2 size={14} /> Tách nền trắng
+                      </button>
+
+                      <button
+                        type="button"
+                        className="prop-action-btn"
+                        onClick={duplicateSelectedAnnotation}
+                        title="Nhân bản ảnh/dấu"
+                      >
+                        <Copy size={14} />
+                      </button>
+
+                      <button
+                        type="button"
+                        className="prop-action-btn danger"
+                        onClick={() => removeAnnotation('image', selectedImageAnno.id)}
+                        title="Xóa ảnh/dấu"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  )}
+
+                  {selectedWhiteoutAnno && (
+                    <div className="tool-prop-group">
+                      <span className="prop-hint">Đang chọn vùng tẩy xóa (kéo để dời hoặc kéo góc để chỉnh cỡ)</span>
+                      <button
+                        type="button"
+                        className="prop-action-btn danger"
+                        onClick={() => removeAnnotation('whiteout', selectedWhiteoutAnno.id)}
+                        title="Xóa vùng tẩy trắng"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  )}
+
+                  {editorTool === 'whiteout' && !selectedWhiteoutAnno && (
                     <div className="tool-prop-group">
                       <span className="prop-hint text-primary">
-                        👉 Kéo chuột quét một vùng trên trang để xóa sạch nội dung cũ bên dưới.
+                        Kéo chuột quét vùng cần tẩy trắng.
+                      </span>
+                    </div>
+                  )}
+
+                  {editorTool === 'image' && !selectedImageAnno && (
+                    <div className="tool-prop-group">
+                      <span className="prop-hint text-primary">
+                        Bấm vào vị trí bất kỳ trên trang để đặt ảnh/dấu.
                       </span>
                     </div>
                   )}
@@ -1047,7 +1792,8 @@ export default function PdfEditor() {
               {/* VÙNG LÀM VIỆC CANVAS CHÍNH */}
               <div className="canvas-interactive-viewport" ref={canvasContainerRef}>
                 <div 
-                  className={`canvas-page-surface ${editorTool === 'whiteout' ? 'cursor-crosshair' : ''} ${editorTool === 'text' ? 'cursor-text' : ''}`}
+                  ref={canvasSurfaceRef}
+                  className={`canvas-page-surface ${editorTool === 'whiteout' ? 'cursor-crosshair' : ''} ${editorTool === 'text' ? 'cursor-text' : ''} ${editorTool === 'image' ? 'cursor-crosshair' : ''}`}
                   style={{
                     width: `${activePage.width * (canvasZoom / 100)}px`,
                     height: `${activePage.height * (canvasZoom / 100)}px`,
@@ -1068,31 +1814,55 @@ export default function PdfEditor() {
                     />
                   )}
 
-                  {/* CÁC HỘP TẨY TRẮNG (WHITEOUT) */}
-                  {activePage.whiteouts.map(wo => (
-                    <div 
-                      key={wo.id}
-                      className="canvas-whiteout-box"
-                      style={{
-                        left: `${wo.x}%`,
-                        top: `${wo.y}%`,
-                        width: `${wo.width}%`,
-                        height: `${wo.height}%`,
-                        backgroundColor: wo.color
-                      }}
-                      title="Vùng đã tẩy trắng. Bấm nút x để xóa hộp này"
-                    >
-                      <button 
-                        className="box-remove-btn"
+                  {/* CÁC HỘP TẨY TRẮNG (WHITEOUT) - CÓ THỂ KÉO DI CHUYỂN & RESIZE */}
+                  {activePage.whiteouts.map(wo => {
+                    const isSelected = selectedAnno?.type === 'whiteout' && selectedAnno.id === wo.id;
+                    return (
+                      <div 
+                        key={wo.id}
+                        className={`canvas-whiteout-box ${isSelected ? 'is-selected' : ''}`}
+                        style={{
+                          left: `${wo.x}%`,
+                          top: `${wo.y}%`,
+                          width: `${wo.width}%`,
+                          height: `${wo.height}%`,
+                          backgroundColor: wo.color
+                        }}
                         onClick={(e) => {
                           e.stopPropagation();
-                          removeAnnotation('whiteout', wo.id);
+                          setSelectedAnno({ type: 'whiteout', id: wo.id });
                         }}
+                        onPointerDown={(e) => {
+                          if (editorTool === 'select') {
+                            startAnnotationInteraction(e, 'move', 'whiteout', wo.id);
+                          }
+                        }}
+                        title="Kéo để di chuyển, kéo góc để chỉnh kích thước"
                       >
-                        <X size={12} />
-                      </button>
-                    </div>
-                  ))}
+                        <button 
+                          className="box-remove-btn"
+                          onPointerDown={e => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeAnnotation('whiteout', wo.id);
+                          }}
+                        >
+                          <X size={12} />
+                        </button>
+                        {isSelected && (
+                          <>
+                            {(['nw', 'ne', 'sw', 'se', 'n', 's', 'w', 'e'] as const).map(h => (
+                              <div
+                                key={h}
+                                className={`resize-handle handle-${h}`}
+                                onPointerDown={(e) => startAnnotationInteraction(e, 'resize', 'whiteout', wo.id, h)}
+                              />
+                            ))}
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
 
                   {/* HỘP WHITEOUT ĐANG KÉO CHUỘT VẼ */}
                   {currentWhiteoutBox && (
@@ -1107,62 +1877,152 @@ export default function PdfEditor() {
                     />
                   )}
 
-                  {/* HÌNH ẢNH / CON DẤU ĐÃ CHÈN */}
-                  {activePage.imageAnnotations.map(img => (
-                    <div 
-                      key={img.id}
-                      className="canvas-stamp-box"
-                      style={{
-                        left: `${img.x}%`,
-                        top: `${img.y}%`,
-                        width: `${img.width}%`,
-                        height: `${img.height}%`
-                      }}
-                    >
-                      <img src={img.dataUrl} alt="Con dấu / Ảnh" draggable={false} />
-                      <button 
-                        className="box-remove-btn"
+                  {/* HÌNH ẢNH / CON DẤU ĐÃ CHÈN - KÉO DI CHUYỂN & 8 ĐIỂM CO GIÃN KÍCH THƯỚC */}
+                  {activePage.imageAnnotations.map(img => {
+                    const isSelected = selectedAnno?.type === 'image' && selectedAnno.id === img.id;
+                    return (
+                      <div 
+                        key={img.id}
+                        className={`canvas-stamp-box ${isSelected ? 'is-selected' : ''}`}
+                        style={{
+                          left: `${img.x}%`,
+                          top: `${img.y}%`,
+                          width: `${img.width}%`,
+                          height: `${img.height}%`
+                        }}
                         onClick={(e) => {
                           e.stopPropagation();
-                          removeAnnotation('image', img.id);
+                          setSelectedAnno({ type: 'image', id: img.id });
+                          setEditingTextId(null);
                         }}
+                        onPointerDown={(e) => {
+                          if (editorTool === 'select') {
+                            startAnnotationInteraction(e, 'move', 'image', img.id);
+                          }
+                        }}
+                        title="Kéo để di chuyển vị trí, kéo các điểm viền để chỉnh kích thước"
                       >
-                        <X size={12} />
-                      </button>
-                    </div>
-                  ))}
+                        <img
+                          src={img.dataUrl}
+                          alt="Con dấu / Ảnh"
+                          draggable={false}
+                          style={{ opacity: img.opacity ?? 1 }}
+                        />
+                        <button 
+                          className="box-remove-btn"
+                          onPointerDown={e => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeAnnotation('image', img.id);
+                          }}
+                        >
+                          <X size={12} />
+                        </button>
+                        {isSelected && (
+                          <>
+                            {(['nw', 'ne', 'sw', 'se', 'n', 's', 'w', 'e'] as const).map(h => (
+                              <div
+                                key={h}
+                                className={`resize-handle handle-${h}`}
+                                onPointerDown={(e) => startAnnotationInteraction(e, 'resize', 'image', img.id, h)}
+                              />
+                            ))}
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
 
-                  {/* CÁC KHỐI VĂN BẢN (TEXT ANNOTATIONS) CÓ THỂ GÕ VÀO */}
-                  {activePage.textAnnotations.map(txt => (
-                    <div 
-                      key={txt.id}
-                      className="canvas-text-box"
-                      style={{
-                        left: `${txt.x}%`,
-                        top: `${txt.y}%`,
-                        color: txt.color,
-                        fontSize: `${txt.fontSize * (canvasZoom / 100)}px`
-                      }}
-                      onClick={e => e.stopPropagation()}
-                    >
-                      <input 
-                        type="text"
-                        className="canvas-text-input"
-                        value={txt.text}
-                        onChange={(e) => updateTextAnnotation(txt.id, e.target.value)}
-                        style={{ color: txt.color }}
-                      />
-                      <button 
-                        className="box-remove-btn"
+                  {/* CÁC KHỐI VĂN BẢN (TEXT ANNOTATIONS) - KÉO DI CHUYỂN, SỬA CHỮ, ĐỔI FONT/CỠ/MÀU */}
+                  {activePage.textAnnotations.map(txt => {
+                    const isSelected = selectedAnno?.type === 'text' && selectedAnno.id === txt.id;
+                    const isEditing = editingTextId === txt.id;
+                    const scaledFontPx = txt.fontSize * (canvasZoom / 100);
+                    return (
+                      <div 
+                        key={txt.id}
+                        className={`canvas-text-box ${isSelected ? 'is-selected' : ''} ${isEditing ? 'is-editing' : ''}`}
+                        style={{
+                          left: `${txt.x}%`,
+                          top: `${txt.y}%`,
+                          color: txt.color,
+                          fontSize: `${scaledFontPx}px`,
+                          fontFamily: `"${txt.fontFamily}", sans-serif`,
+                          fontWeight: txt.isBold ? 700 : 400,
+                          fontStyle: txt.isItalic ? 'italic' : 'normal'
+                        }}
                         onClick={(e) => {
                           e.stopPropagation();
-                          removeAnnotation('text', txt.id);
+                          setSelectedAnno({ type: 'text', id: txt.id });
                         }}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedAnno({ type: 'text', id: txt.id });
+                          setEditingTextId(txt.id);
+                        }}
+                        onPointerDown={(e) => {
+                          if (!isEditing && editorTool === 'select') {
+                            startAnnotationInteraction(e, 'move', 'text', txt.id);
+                          }
+                        }}
+                        title="Kéo để di chuyển vị trí • Nhấp đúp để sửa nội dung chữ"
                       >
-                        <X size={12} />
-                      </button>
-                    </div>
-                  ))}
+                        <div
+                          className="text-drag-handle"
+                          onPointerDown={(e) => startAnnotationInteraction(e, 'move', 'text', txt.id)}
+                          title="Kéo để di chuyển vị trí chữ"
+                        >
+                          <Move size={11} />
+                        </div>
+
+                        <div className="canvas-text-sizer">
+                          <span className="canvas-text-mirror" aria-hidden="true">
+                            {txt.text || ' '}
+                          </span>
+                          <input 
+                            type="text"
+                            className="canvas-text-input"
+                            value={txt.text}
+                            autoFocus={newlyAddedTextId === txt.id || isEditing}
+                            readOnly={!isEditing && newlyAddedTextId !== txt.id}
+                            onFocus={() => {
+                              setSelectedAnno({ type: 'text', id: txt.id });
+                              setEditingTextId(txt.id);
+                            }}
+                            onBlur={() => {
+                              if (newlyAddedTextId === txt.id) setNewlyAddedTextId(null);
+                              setEditingTextId(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.currentTarget.blur();
+                                setEditingTextId(null);
+                              }
+                            }}
+                            onChange={(e) => updateTextAnnotation(txt.id, e.target.value)}
+                            style={{
+                              color: txt.color,
+                              fontFamily: 'inherit',
+                              fontSize: 'inherit',
+                              fontWeight: 'inherit',
+                              fontStyle: 'inherit'
+                            }}
+                          />
+                        </div>
+
+                        <button 
+                          className="box-remove-btn"
+                          onPointerDown={e => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeAnnotation('text', txt.id);
+                          }}
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>
