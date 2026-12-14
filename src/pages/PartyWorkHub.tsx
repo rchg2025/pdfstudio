@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   FileText, 
@@ -13,7 +13,9 @@ import {
   Award,
   Sparkles,
   Wand2,
-  Loader2
+  Loader2,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { 
   ALL_PARTY_TEMPLATES, 
@@ -26,6 +28,9 @@ import './PartyWorkHub.css';
 export default function PartyWorkHub() {
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(15);
+  const catalogSectionRef = useRef<HTMLDivElement>(null);
   const [selectedTemplate, setSelectedTemplate] = useState<PartyDocumentTemplate | null>(null);
   const [customInfo, setCustomInfo] = useState({
     hoVaTen: '',
@@ -110,6 +115,45 @@ Trả về duy nhất chuỗi JSON: {"content": "toàn bộ nội dung văn bả
       return matchCat && matchSearch;
     });
   }, [activeCategory, searchQuery]);
+
+  // Reset về trang 1 khi thay đổi bộ lọc hoặc số lượng hiển thị
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [activeCategory, searchQuery, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredTemplates.length / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+
+  const paginatedTemplates = useMemo(() => {
+    const start = (safeCurrentPage - 1) * pageSize;
+    return filteredTemplates.slice(start, start + pageSize);
+  }, [filteredTemplates, safeCurrentPage, pageSize]);
+
+  const handlePageChange = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(totalPages, nextPage));
+    setCurrentPage(clamped);
+    if (catalogSectionRef.current) {
+      const top = catalogSectionRef.current.getBoundingClientRect().top + window.scrollY - 80;
+      window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    }
+  };
+
+  // Tạo danh sách số trang hiển thị thông minh (có dấu ...)
+  const visiblePageNumbers = useMemo(() => {
+    const pagesList: (number | 'ellipsis-left' | 'ellipsis-right')[] = [];
+    if (totalPages <= 7) {
+      for (let i = 1; i <= totalPages; i++) pagesList.push(i);
+      return pagesList;
+    }
+    pagesList.push(1);
+    if (safeCurrentPage > 3) pagesList.push('ellipsis-left');
+    const start = Math.max(2, safeCurrentPage - 1);
+    const end = Math.min(totalPages - 1, safeCurrentPage + 1);
+    for (let i = start; i <= end; i++) pagesList.push(i);
+    if (safeCurrentPage < totalPages - 2) pagesList.push('ellipsis-right');
+    pagesList.push(totalPages);
+    return pagesList;
+  }, [totalPages, safeCurrentPage]);
 
   // Xuất file Word (.doc) chuẩn thể thức và nội dung chuyên biệt cho từng biểu mẫu
   const handleExportQuickDoc = (template: PartyDocumentTemplate) => {
@@ -274,10 +318,10 @@ Trả về duy nhất chuỗi JSON: {"content": "toàn bộ nội dung văn bả
       </div>
 
       {/* TRA CỨU & DANH MỤC ĐẦY ĐỦ CÁC MẪU VĂN BẢN ĐẢNG */}
-      <div className="party-catalog-section">
+      <div className="party-catalog-section" ref={catalogSectionRef}>
         <div className="party-section-heading">
           <FolderOpen size={22} color="#b91c1c" />
-          <h2>Toàn Bộ Biểu Mẫu Công Tác Đảng Chuẩn (Theo Latendoc & BTCTW)</h2>
+          <h2>Toàn Bộ Biểu Mẫu Công Tác Đảng Chuẩn (Theo Latendoc &amp; BTCTW)</h2>
         </div>
 
         {/* Search & Category Pills */}
@@ -311,6 +355,33 @@ Trả về duy nhất chuỗi JSON: {"content": "toàn bộ nội dung văn bả
           </div>
         </div>
 
+        {/* Thanh thống kê kết quả & chọn số mẫu mỗi trang */}
+        {filteredTemplates.length > 0 && (
+          <div className="party-pagination-summary">
+            <span>
+              Hiển thị{' '}
+              <strong>
+                {(safeCurrentPage - 1) * pageSize + 1}–{Math.min(safeCurrentPage * pageSize, filteredTemplates.length)}
+              </strong>{' '}
+              trong tổng số <strong>{filteredTemplates.length}</strong> biểu mẫu
+            </span>
+            <div className="party-page-size-wrap">
+              <label htmlFor="party-page-size">Mỗi trang:</label>
+              <select
+                id="party-page-size"
+                className="party-page-size-select"
+                value={pageSize}
+                onChange={(e) => setPageSize(Number(e.target.value))}
+              >
+                <option value={10}>10 mẫu</option>
+                <option value={15}>15 mẫu</option>
+                <option value={25}>25 mẫu</option>
+                <option value={50}>50 mẫu</option>
+              </select>
+            </div>
+          </div>
+        )}
+
         {/* Danh sách Catalog biểu mẫu */}
         <div className="party-templates-list">
           {filteredTemplates.length === 0 ? (
@@ -319,7 +390,7 @@ Trả về duy nhất chuỗi JSON: {"content": "toàn bộ nội dung văn bả
               <p>Không tìm thấy biểu mẫu phù hợp với từ khóa "{searchQuery}". Vui lòng thử từ khóa khác!</p>
             </div>
           ) : (
-            filteredTemplates.map(tmpl => (
+            paginatedTemplates.map(tmpl => (
               <div key={tmpl.id} className="party-template-row">
                 <div className="template-row-left">
                   <div className="template-code-badge">
@@ -357,6 +428,53 @@ Trả về duy nhất chuỗi JSON: {"content": "toàn bộ nội dung văn bả
             ))
           )}
         </div>
+
+        {/* Điều hướng phân trang */}
+        {filteredTemplates.length > 0 && totalPages > 1 && (
+          <div className="party-pagination-bar" role="navigation" aria-label="Phân trang biểu mẫu">
+            <button
+              type="button"
+              className="party-page-btn nav"
+              disabled={safeCurrentPage <= 1}
+              onClick={() => handlePageChange(safeCurrentPage - 1)}
+              aria-label="Trang trước"
+            >
+              <ChevronLeft size={16} />
+              <span>Trước</span>
+            </button>
+
+            <div className="party-page-numbers">
+              {visiblePageNumbers.map((item, idx) =>
+                typeof item === 'number' ? (
+                  <button
+                    key={item}
+                    type="button"
+                    className={`party-page-btn ${safeCurrentPage === item ? 'active' : ''}`}
+                    onClick={() => handlePageChange(item)}
+                    aria-current={safeCurrentPage === item ? 'page' : undefined}
+                  >
+                    {item}
+                  </button>
+                ) : (
+                  <span key={`${item}-${idx}`} className="party-page-ellipsis">
+                    …
+                  </span>
+                )
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="party-page-btn nav"
+              disabled={safeCurrentPage >= totalPages}
+              onClick={() => handlePageChange(safeCurrentPage + 1)}
+              aria-label="Trang sau"
+            >
+              <span>Sau</span>
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* THÔNG TIN THỂ THỨC VĂN BẢN ĐẢNG */}
