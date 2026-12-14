@@ -274,7 +274,7 @@ const Navbar = () => {
 
   return (
     <header className="navbar">
-      <div className="container navbar-content">
+      <div className="navbar-content">
         <Link to="/" className="navbar-brand">
           <div className="navbar-logo">
             <Layers size={18} />
