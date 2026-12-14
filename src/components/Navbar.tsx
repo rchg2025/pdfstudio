@@ -1,41 +1,224 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { Layers, Menu, X, ChevronLeft, ChevronRight, Crown, User, Search } from 'lucide-react';
+import {
+  Layers, Menu, X, ChevronDown, Crown, User, Search,
+  Building2, GraduationCap, FileText, Image as ImageIcon, Sparkles,
+  QrCode, Trophy, FileCheck2, Bot, Presentation, Film, Mic, BookOpen,
+  PenTool, FileEdit, FileStack, FileMinus, SplitSquareHorizontal,
+  FileArchive, Images, Stamp, ShieldCheck, Wand2, Crop, Maximize,
+  Eraser, RefreshCw, Video, Scissors, Music, Volume2, Link as LinkIcon,
+  HardDrive, Type, Compass, Grid, Award
+} from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import SubscriptionModal from './SubscriptionModal';
 import GlobalSearchModal from './GlobalSearchModal';
 import './Navbar.css';
 
+interface MegaMenuItem {
+  to: string;
+  label: string;
+  desc?: string;
+  badge?: string;
+  badgeColor?: string;
+  icon: React.ReactNode;
+}
+
+interface MegaMenuColumn {
+  title: string;
+  items: MegaMenuItem[];
+}
+
+interface MegaMenuGroup {
+  id: string;
+  label: string;
+  badge?: string;
+  badgeVariant?: 'party' | 'hot';
+  accentColor: string;
+  icon: React.ReactNode;
+  footerLink?: { to: string; label: string };
+  columns: MegaMenuColumn[];
+}
+
+const MEGA_MENU_GROUPS: MegaMenuGroup[] = [
+  {
+    id: 'party',
+    label: 'Công tác Đảng',
+    badge: 'MỚI',
+    badgeVariant: 'party',
+    accentColor: '#b91c1c',
+    icon: <Building2 size={15} />,
+    footerLink: { to: '/cong-tac-dang', label: 'Mở Trung Tâm Công Tác Đảng (200+ biểu mẫu)' },
+    columns: [
+      {
+        title: 'Biểu mẫu kiểm điểm & đánh giá',
+        items: [
+          { to: '/cong-tac-dang', label: 'Trung Tâm Công Tác Đảng', desc: '200+ Biểu mẫu chuẩn TW, tra cứu AI', badge: 'MỚI', badgeColor: '#b91c1c', icon: <Building2 size={16} /> },
+          { to: '/cham-diem-dang-vien', label: 'Biểu Điểm Đánh Giá 397-HD/ĐU', desc: 'Chấm điểm Phụ lục 2, 3, 4, 5 tự động', icon: <Award size={16} /> },
+          { to: '/kiem-diem-tap-the-mau-01', label: 'Kiểm Điểm Tập Thể (Mẫu 01)', desc: 'Chi bộ, Cấp ủy, Ban Giám hiệu', icon: <Layers size={16} /> },
+          { to: '/ban-kiem-diem-dang-vien-mau-02a', label: 'Kiểm Điểm Mẫu 02A (Lãnh Đạo)', desc: 'Cán bộ giữ chức vụ lãnh đạo', icon: <FileText size={16} /> }
+        ]
+      },
+      {
+        title: 'Hồ sơ cá nhân & cam kết',
+        items: [
+          { to: '/ban-kiem-diem-dang-vien-mau-02b', label: 'Kiểm Điểm Mẫu 02B (Cá Nhân)', desc: 'Đảng viên, giảng viên, nhân viên', icon: <FileText size={16} /> },
+          { to: '/ban-kiem-diem-dang-vien-mau-02c', label: 'Kiểm Điểm Mẫu 02C (HSSV)', desc: 'Đảng viên là học sinh sinh viên', icon: <GraduationCap size={16} /> },
+          { to: '/ban-cam-ket-tu-duong-ren-luyen-dang-vien', label: 'Cam Kết Tu Dưỡng', desc: 'Cam kết đầu năm, AI soạn 5 mục', icon: <PenTool size={16} /> },
+          { to: '/bo-sung-ho-so-dang-vien', label: 'Bổ Sung Hồ Sơ ĐV (Mẫu 3)', desc: 'Chuẩn hóa chữ K, xuất Word/PDF', icon: <FileCheck2 size={16} /> }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'edtech',
+    label: 'Giảng dạy & AI',
+    badge: 'HOT',
+    badgeVariant: 'hot',
+    accentColor: '#4f46e5',
+    icon: <GraduationCap size={15} />,
+    columns: [
+      {
+        title: 'Lớp học tương tác & LMS',
+        items: [
+          { to: '/dau-truong-live', label: 'Đấu Trường Live', desc: 'Kahoot đố vui trực tiếp, máy chiếu', badge: 'HOT', badgeColor: '#ef4444', icon: <Sparkles size={16} /> },
+          { to: '/quan-ly-diem-danh', label: 'Điểm Danh QR Động', desc: 'Chống gian lận, GPS & đổi mã 8s', badge: 'MỚI', badgeColor: '#10b981', icon: <QrCode size={16} /> },
+          { to: '/bang-vinh-danh', label: 'Bảng Vinh Danh', desc: 'Tích điểm, Top 1-2-3, Huy hiệu', icon: <Trophy size={16} /> },
+          { to: '/quan-ly-thi-trac-nghiem', label: 'Thi Trắc Nghiệm', desc: 'Tự luận, thực hành, xuất LMS', icon: <FileCheck2 size={16} /> },
+          { to: '/anh-tuong-tac-hotspot', label: 'Ảnh Tương Tác Hotspot', desc: 'Gắn điểm chạm tương tác lên ảnh', icon: <Compass size={16} /> },
+          { to: '/vong-quay-lop-hoc', label: 'Vòng Quay Lớp Học', desc: 'Gọi tên ngẫu nhiên sinh động', icon: <RefreshCw size={16} /> },
+          { to: '/phieu-bai-tap-tuong-tac', label: 'Phiếu Bài Tập Tương Tác', desc: 'Kéo thả, điền khuyết trực tuyến', icon: <Grid size={16} /> },
+          { to: '/tinh-huong-phan-nhanh', label: 'Tình Huống Phân Nhánh', desc: 'Kịch bản mô phỏng ra quyết định', icon: <Layers size={16} /> }
+        ]
+      },
+      {
+        title: 'Trợ lý AI & Học liệu số',
+        items: [
+          { to: '/hoi-dap-pdf-ai', label: 'Hỏi Đáp PDF AI', desc: 'Đọc hiểu giáo trình, trích dẫn nguồn', badge: 'MỚI', badgeColor: '#2563eb', icon: <Bot size={16} /> },
+          { to: '/soan-de-thi-ai', label: 'Soạn Đề Thi AI', desc: 'Bóc tách giáo trình ra ma trận đề', icon: <Sparkles size={16} /> },
+          { to: '/soan-bai-giang-ai', label: 'Soạn Slide PPTX AI', desc: 'Tạo slide & giáo án chuẩn 5512', icon: <Presentation size={16} /> },
+          { to: '/kich-ban-video-ai', label: 'Kịch Bản Video AI', desc: 'Phân cảnh 6-10s liền mạch', icon: <Film size={16} /> },
+          { to: '/ai-podcast-studio', label: 'AI Podcast Studio', desc: 'Đối thoại 2 giọng đọc & nhạc nền', badge: 'MỚI', badgeColor: '#9333ea', icon: <Mic size={16} /> },
+          { to: '/the-ghi-nho-flashcard', label: 'Flashcards AI', desc: 'Thẻ ghi nhớ & ôn tập nhanh', icon: <BookOpen size={16} /> },
+          { to: '/xuat-ma-nhung', label: 'Xuất Mã Nhúng LMS', desc: 'Nhúng nội dung vào Canvas/Moodle', icon: <Layers size={16} /> }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'pdf',
+    label: 'Công cụ PDF',
+    accentColor: '#0284c7',
+    icon: <FileText size={15} />,
+    columns: [
+      {
+        title: 'Biên tập & Ký số',
+        items: [
+          { to: '/pdf-editor', label: 'Chỉnh sửa PDF', desc: 'Sửa chữ, xóa trắng, chèn con dấu', icon: <FileEdit size={16} /> },
+          { to: '/ky-ten-pdf', label: 'Ký Tên PDF', desc: 'Ký tay, chèn chữ ký & ngày tháng', badge: 'MỚI', badgeColor: '#4f46e5', icon: <PenTool size={16} /> },
+          { to: '/dong-dau-pdf', label: 'Đóng Dấu PDF', desc: 'Watermark chữ hoặc logo bản quyền', icon: <Stamp size={16} /> },
+          { to: '/danh-so-trang-pdf', label: 'Đánh Số Trang PDF', desc: 'Đánh số trang chuẩn in ấn', icon: <FileText size={16} /> },
+          { to: '/bao-mat-pdf', label: 'Bảo mật PDF', desc: 'Đặt mật khẩu hoặc mở khóa PDF', icon: <ShieldCheck size={16} /> }
+        ]
+      },
+      {
+        title: 'Nối, tách & chuyển đổi',
+        items: [
+          { to: '/pdf-merge-split', label: 'Nối & Tách PDF', desc: 'Gộp nhiều PDF hoặc trích xuất trang', icon: <FileStack size={16} /> },
+          { to: '/xoa-trang-pdf', label: 'Xóa Trang PDF', desc: 'Loại bỏ trang thừa nhanh chóng', icon: <FileMinus size={16} /> },
+          { to: '/pdf-compare', label: 'So sánh PDF', desc: 'Đối chiếu khác biệt giữa 2 bản PDF', icon: <SplitSquareHorizontal size={16} /> },
+          { to: '/pdf-compressor', label: 'Nén PDF', desc: 'Giảm dung lượng giữ nguyên độ nét', icon: <FileArchive size={16} /> },
+          { to: '/pdf-to-image', label: 'PDF sang Ảnh', desc: 'Xuất từng trang PDF thành PNG/JPG', icon: <Images size={16} /> },
+          { to: '/jpg-sang-pdf', label: 'JPG sang PDF', desc: 'Chuyển nhiều ảnh thành file PDF', icon: <ImageIcon size={16} /> }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'media',
+    label: 'Ảnh & Media',
+    accentColor: '#9333ea',
+    icon: <ImageIcon size={15} />,
+    columns: [
+      {
+        title: 'Xử lý ảnh & AI',
+        items: [
+          { to: '/tao-anh-ai', label: 'Tạo Ảnh AI', desc: 'Sinh ảnh minh họa từ mô tả', icon: <Wand2 size={16} /> },
+          { to: '/tao-anh-the', label: 'Ảnh Thẻ AI', desc: 'Tách nền xanh/trắng chuẩn 3x4, 4x6', icon: <User size={16} /> },
+          { to: '/bo-loc-anh', label: 'Bộ Lọc Màu', desc: 'Chỉnh sáng, tương phản & preset màu', icon: <Sparkles size={16} /> },
+          { to: '/ghep-anh-nghe-thuat', label: 'Ghép Ảnh Collage', desc: 'Ghép khung lưới ảnh nghệ thuật', icon: <Grid size={16} /> },
+          { to: '/tao-khung', label: 'Khung Hình Sự Kiện', desc: 'Ghép avatar theo khung PNG trong suốt', icon: <Layers size={16} /> },
+          { to: '/xoa-nen-mau', label: 'Xóa Nền Màu', desc: 'Tách nền trong suốt trực tiếp', icon: <Eraser size={16} /> },
+          { to: '/tang-do-net-anh', label: 'Tăng Độ Nét Ảnh', desc: 'Làm nét ảnh mờ & phục hồi chi tiết', icon: <Wand2 size={16} /> },
+          { to: '/image-converter', label: 'Đổi Đuôi Ảnh', desc: 'PNG, JPG, WebP, HEIC sang chuẩn mới', icon: <RefreshCw size={16} /> },
+          { to: '/image-compressor', label: 'Nén Ảnh', desc: 'Giảm dung lượng ảnh hàng loạt', icon: <FileArchive size={16} /> },
+          { to: '/crop-anh', label: 'Crop Ảnh', desc: 'Cắt ảnh theo tỷ lệ tự do hoặc chuẩn', icon: <Crop size={16} /> },
+          { to: '/resize-anh', label: 'Resize Ảnh', desc: 'Đổi kích thước pixel hàng loạt', icon: <Maximize size={16} /> }
+        ]
+      },
+      {
+        title: 'Âm thanh & Video',
+        items: [
+          { to: '/tai-video-am-thanh', label: 'Tải Video / MP3', desc: 'Tải nhanh video & tách nhạc', icon: <Video size={16} /> },
+          { to: '/quay-man-hinh', label: 'Quay Màn Hình', desc: 'Ghi hình bài giảng kèm micro/webcam', icon: <Video size={16} /> },
+          { to: '/cat-video', label: 'Cắt Video', desc: 'Cắt đoạn video trực tiếp trên trình duyệt', icon: <Scissors size={16} /> },
+          { to: '/cat-ghep-am-thanh', label: 'Cắt Ghép Audio', desc: 'Biên tập MP3/WAV nhanh gọn', icon: <Music size={16} /> },
+          { to: '/doc-van-ban', label: 'Đọc Văn Bản (TTS)', desc: 'Chuyển văn bản thành giọng nói tự nhiên', icon: <Volume2 size={16} /> }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'utils',
+    label: 'Tiện ích',
+    accentColor: '#059669',
+    icon: <Sparkles size={15} />,
+    columns: [
+      {
+        title: 'Văn phòng & Chia sẻ',
+        items: [
+          { to: '/qr-link', label: 'QR & Rút gọn Link', desc: 'Tạo link ngắn & mã QR theo dõi lượt click', icon: <LinkIcon size={16} /> },
+          { to: '/tao-ma-qr-nang-cao', label: 'Tạo Mã QR Nâng Cao', desc: 'QR logo, màu thương hiệu, xuất SVG/PNG', icon: <QrCode size={16} /> },
+          { to: '/xoa-dau-tieng-viet', label: 'Xóa Dấu Tiếng Việt', desc: 'Chuẩn hóa tên file & văn bản không dấu', icon: <Type size={16} /> },
+          { to: '/sao-chep-drive', label: 'Sao Chép Google Drive', desc: 'Nhân bản thư mục/tài liệu Drive nhanh', icon: <HardDrive size={16} /> }
+        ]
+      }
+    ]
+  }
+];
+
 const Navbar = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(true);
+  const [activeDesktopMenu, setActiveDesktopMenu] = useState<string | null>(null);
   const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   
   const location = useLocation();
   const { user, logout, isExpired, remainingDays } = useAuth();
-  const navRef = useRef<HTMLElement>(null);
+  const megaMenuWrapperRef = useRef<HTMLDivElement>(null);
+  const closeMenuTimerRef = useRef<number | null>(null);
   const mobileNavRef = useRef<HTMLElement>(null);
 
-  // Keyboard shortcut Ctrl+K / Cmd+K to open search
+  // Keyboard shortcut Ctrl+K / Cmd+K to open search, Escape to close mega menu
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setIsSearchOpen(prev => !prev);
+      } else if (e.key === 'Escape') {
+        setActiveDesktopMenu(null);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Close mobile menu when route changes
+  // Close menus when route changes
   useEffect(() => {
     setIsMobileMenuOpen(false);
+    setActiveDesktopMenu(null);
   }, [location]);
 
-  // Close mobile menu when clicking outside
+  // Close mobile menu and desktop mega menu when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent | TouchEvent) => {
       const target = event.target as Node;
@@ -47,6 +230,13 @@ const Navbar = () => {
       ) {
         setIsMobileMenuOpen(false);
       }
+      if (
+        activeDesktopMenu &&
+        megaMenuWrapperRef.current &&
+        !megaMenuWrapperRef.current.contains(target)
+      ) {
+        setActiveDesktopMenu(null);
+      }
     };
 
     document.addEventListener('mousedown', handleClickOutside);
@@ -55,35 +245,32 @@ const Navbar = () => {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('touchstart', handleClickOutside);
     };
-  }, [isMobileMenuOpen]);
+  }, [isMobileMenuOpen, activeDesktopMenu]);
 
   const toggleMobileMenu = () => {
     setIsMobileMenuOpen(prev => !prev);
   };
 
-  const checkScroll = () => {
-    if (navRef.current) {
-      const { scrollLeft, scrollWidth, clientWidth } = navRef.current;
-      setCanScrollLeft(scrollLeft > 0);
-      setCanScrollRight(scrollLeft < scrollWidth - clientWidth - 2);
+  const openDesktopMenu = (id: string) => {
+    if (closeMenuTimerRef.current) {
+      window.clearTimeout(closeMenuTimerRef.current);
+      closeMenuTimerRef.current = null;
     }
+    setActiveDesktopMenu(id);
   };
 
-  useEffect(() => {
-    checkScroll();
-    window.addEventListener('resize', checkScroll);
-    return () => window.removeEventListener('resize', checkScroll);
-  }, []);
-
-  const scrollNav = (direction: 'left' | 'right') => {
-    if (navRef.current) {
-      const scrollAmount = 250;
-      navRef.current.scrollBy({
-        left: direction === 'left' ? -scrollAmount : scrollAmount,
-        behavior: 'smooth'
-      });
+  const scheduleCloseDesktopMenu = () => {
+    if (closeMenuTimerRef.current) {
+      window.clearTimeout(closeMenuTimerRef.current);
     }
+    closeMenuTimerRef.current = window.setTimeout(() => {
+      setActiveDesktopMenu(null);
+    }, 150);
   };
+
+  const currentGroup = MEGA_MENU_GROUPS.find(g => g.id === activeDesktopMenu) || null;
+  const isGroupRouteActive = (group: MegaMenuGroup) =>
+    group.columns.some(col => col.items.some(item => location.pathname === item.to));
 
   return (
     <header className="navbar">
@@ -94,129 +281,96 @@ const Navbar = () => {
           </div>
           RCHG Studio
         </Link>
-        <div className="navbar-scroll-container">
-          <button 
-            className={`scroll-btn left ${canScrollLeft ? 'visible' : ''}`}
-            onClick={() => scrollNav('left')}
-            aria-label="Scroll left"
-          >
-            <ChevronLeft size={20} />
-          </button>
 
-          <nav 
-            className="navbar-links-desktop"
-            ref={navRef}
-            onScroll={checkScroll}
-          >
-            {/* Nhóm nổi bật: Công tác Đảng, Đấu trường Live, Ký tên PDF */}
-            <NavLink to="/cong-tac-dang" className={({isActive}) => isActive ? "nav-link active nav-featured-link pulse-badge" : "nav-link nav-featured-link pulse-badge"} style={{ background: 'rgba(185, 28, 28, 0.1)', color: '#b91c1c', borderColor: 'rgba(185, 28, 28, 0.3)' }}>
-              <span className="nav-badge-new" style={{ background: '#b91c1c' }}>MỚI</span>
-              ⭐ Công Tác Đảng
-            </NavLink>
-            <NavLink to="/cham-diem-dang-vien" className={({isActive}) => isActive ? "nav-link active font-medium text-rose-700" : "nav-link font-medium text-rose-700"}>
-              📊 Biểu Điểm Đánh Giá
-            </NavLink>
-            <NavLink to="/kiem-diem-tap-the-mau-01" className={({isActive}) => isActive ? "nav-link active font-medium text-rose-700" : "nav-link font-medium text-rose-700"}>
-              🏛️ Kiểm Điểm Tập Thể
-            </NavLink>
-            <NavLink to="/ban-kiem-diem-dang-vien-mau-02a" className={({isActive}) => isActive ? "nav-link active font-medium text-rose-700" : "nav-link font-medium text-rose-700"}>
-              🎖️ Mẫu 02A (Lãnh Đạo)
-            </NavLink>
-            <NavLink to="/ban-kiem-diem-dang-vien-mau-02b" className={({isActive}) => isActive ? "nav-link active font-medium text-rose-700" : "nav-link font-medium text-rose-700"}>
-              🎖️ Mẫu 02B (Cá Nhân)
-            </NavLink>
-            <NavLink to="/ban-kiem-diem-dang-vien-mau-02c" className={({isActive}) => isActive ? "nav-link active font-medium text-rose-700" : "nav-link font-medium text-rose-700"}>
-              🎓 Mẫu 02C (HSSV)
-            </NavLink>
-            <NavLink to="/ban-cam-ket-tu-duong-ren-luyen-dang-vien" className={({isActive}) => isActive ? "nav-link active font-medium text-rose-700" : "nav-link font-medium text-rose-700"}>
-              ✍️ Cam Kết Tu Dưỡng
-            </NavLink>
-            <NavLink to="/bo-sung-ho-so-dang-vien" className={({isActive}) => isActive ? "nav-link active font-medium text-rose-700" : "nav-link font-medium text-rose-700"}>
-              📋 Bổ Sung Hồ Sơ ĐV
-            </NavLink>
-            <NavLink to="/dau-truong-live" className={({isActive}) => isActive ? "nav-link active nav-featured-link pulse-badge" : "nav-link nav-featured-link pulse-badge"}>
-              <span className="nav-badge-new">HOT</span>
-              ⚡ Đấu Trường Live
-            </NavLink>
-            <NavLink to="/ky-ten-pdf" className={({isActive}) => isActive ? "nav-link active nav-featured-link pulse-badge" : "nav-link nav-featured-link pulse-badge"} style={{ background: 'rgba(99, 102, 241, 0.1)', color: '#4f46e5', borderColor: 'rgba(99, 102, 241, 0.3)' }}>
-              <span className="nav-badge-new" style={{ background: '#4f46e5' }}>MỚI</span>
-              ✍️ Ký Tên PDF
-            </NavLink>
-            <NavLink to="/hoi-dap-pdf-ai" className={({isActive}) => isActive ? "nav-link active font-medium text-blue-600" : "nav-link font-medium text-blue-600"}>
-              🤖 Hỏi Đáp PDF AI
-            </NavLink>
-            <NavLink to="/quan-ly-diem-danh" className={({isActive}) => isActive ? "nav-link active font-medium text-emerald-600" : "nav-link font-medium text-emerald-600"}>
-              📍 Điểm Danh QR
-            </NavLink>
-            <NavLink to="/bang-vinh-danh" className={({isActive}) => isActive ? "nav-link active font-medium text-amber-600" : "nav-link font-medium text-amber-600"}>
-              🏆 Bảng Vinh Danh
-            </NavLink>
-            <NavLink to="/quan-ly-thi-trac-nghiem" className={({isActive}) => isActive ? "nav-link active font-medium text-violet-600" : "nav-link font-medium text-violet-600"}>
-              📝 Thi Trắc Nghiệm
-            </NavLink>
-            <NavLink to="/soan-de-thi-ai" className={({isActive}) => isActive ? "nav-link active font-medium text-indigo-600" : "nav-link font-medium text-indigo-600"}>
-              ✨ Soạn Đề AI
-            </NavLink>
-            <NavLink to="/kich-ban-video-ai" className={({isActive}) => isActive ? "nav-link active font-medium text-rose-600" : "nav-link font-medium text-rose-600"}>
-              🎬 Kịch Bản Video AI
-            </NavLink>
-            <NavLink to="/ai-podcast-studio" className={({isActive}) => isActive ? "nav-link active font-medium text-purple-600" : "nav-link font-medium text-purple-600"}>
-              🎙️ AI Podcast Studio
-            </NavLink>
-            <NavLink to="/the-ghi-nho-flashcard" className={({isActive}) => isActive ? "nav-link active font-medium text-indigo-600" : "nav-link font-medium text-indigo-600"}>Flashcards</NavLink>
-            <NavLink to="/xuat-ma-nhung" className={({isActive}) => isActive ? "nav-link active font-medium text-emerald-600" : "nav-link font-medium text-emerald-600"}>Xuất Mã Nhúng</NavLink>
-            
-            <div className="nav-link-separator"></div>
-
-            {/* Công cụ PDF */}
-            <NavLink to="/pdf-editor" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Chỉnh sửa PDF</NavLink>
-            <NavLink to="/pdf-merge-split" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Nối tách PDF</NavLink>
-            <NavLink to="/xoa-trang-pdf" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Xóa trang PDF</NavLink>
-            <NavLink to="/pdf-compare" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>So sánh PDF</NavLink>
-            <NavLink to="/pdf-compressor" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Nén PDF</NavLink>
-            <NavLink to="/pdf-to-image" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>PDF sang Ảnh</NavLink>
-            <NavLink to="/jpg-sang-pdf" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>JPG sang PDF</NavLink>
-            <NavLink to="/dong-dau-pdf" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Đóng Dấu PDF</NavLink>
-            <NavLink to="/bao-mat-pdf" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Bảo mật PDF</NavLink>
-            
-            <div className="nav-link-separator"></div>
-
-            {/* Công cụ Ảnh */}
-            <NavLink to="/bo-loc-anh" className={({isActive}) => isActive ? "nav-link active font-medium text-purple-600" : "nav-link font-medium text-purple-600"}>Bộ Lọc Màu</NavLink>
-            <NavLink to="/ghep-anh-nghe-thuat" className={({isActive}) => isActive ? "nav-link active font-medium text-emerald-600" : "nav-link font-medium text-emerald-600"}>Ghép Ảnh Collage</NavLink>
-            <NavLink to="/image-converter" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Đổi Đuôi Ảnh</NavLink>
-            <NavLink to="/image-compressor" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Nén Ảnh</NavLink>
-            <NavLink to="/crop-anh" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Crop ảnh</NavLink>
-            <NavLink to="/resize-anh" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Resize ảnh</NavLink>
-            <NavLink to="/tang-do-net-anh" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Tăng độ nét</NavLink>
-            <NavLink to="/xoa-nen-mau" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Xóa Nền Màu</NavLink>
-            <NavLink to="/tao-anh-ai" className={({isActive}) => isActive ? "nav-link active font-medium text-purple-600" : "nav-link font-medium text-purple-600"}>Tạo Ảnh AI</NavLink>
-            <NavLink to="/tao-anh-the" className={({isActive}) => isActive ? "nav-link active font-medium text-blue-600" : "nav-link font-medium text-blue-600"}>Ảnh Thẻ AI</NavLink>
-            <NavLink to="/tao-khung" className={({isActive}) => isActive ? "nav-link active font-medium text-blue-600" : "nav-link font-medium text-blue-600"}>Khung Hình</NavLink>
-            
-            <div className="nav-link-separator"></div>
-
-            {/* Tiện ích E-Learning & Khác */}
-            <NavLink to="/anh-tuong-tac-hotspot" className={({isActive}) => isActive ? "nav-link active font-medium text-teal-600" : "nav-link font-medium text-teal-600"}>Ảnh Tương Tác</NavLink>
-            <NavLink to="/vong-quay-lop-hoc" className={({isActive}) => isActive ? "nav-link active font-medium text-amber-600" : "nav-link font-medium text-amber-600"}>Vòng Quay</NavLink>
-            <NavLink to="/phieu-bai-tap-tuong-tac" className={({isActive}) => isActive ? "nav-link active font-medium text-blue-600" : "nav-link font-medium text-blue-600"}>Phiếu Bài Tập</NavLink>
-            <NavLink to="/tinh-huong-phan-nhanh" className={({isActive}) => isActive ? "nav-link active font-medium text-fuchsia-600" : "nav-link font-medium text-fuchsia-600"}>Tình Huống Phân Nhánh</NavLink>
-            <NavLink to="/qr-link" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>QR & Link</NavLink>
-            <NavLink to="/xoa-dau-tieng-viet" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Xóa Dấu File</NavLink>
-            <NavLink to="/sao-chep-drive" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Sao chép Drive</NavLink>
-            <NavLink to="/tai-video-am-thanh" className={({isActive}) => isActive ? "nav-link active font-medium text-rose-600" : "nav-link font-medium text-rose-600"}>Tải Video / MP3</NavLink>
-            <NavLink to="/quay-man-hinh" className={({isActive}) => isActive ? "nav-link active font-medium text-rose-600" : "nav-link font-medium text-rose-600"}>🎥 Quay Màn Hình</NavLink>
-            <NavLink to="/cat-video" className={({isActive}) => isActive ? "nav-link active font-medium text-rose-600" : "nav-link font-medium text-rose-600"}>✂️ Cắt Video</NavLink>
-            <NavLink to="/tao-ma-qr-nang-cao" className={({isActive}) => isActive ? "nav-link active font-medium text-blue-600" : "nav-link font-medium text-blue-600"}>🔲 QR Nâng Cao</NavLink>
+        {/* Desktop Grouped Mega Menu */}
+        <div
+          className="desktop-mega-nav-wrap"
+          ref={megaMenuWrapperRef}
+          onMouseLeave={scheduleCloseDesktopMenu}
+        >
+          <nav className="desktop-mega-triggers" aria-label="Menu chính">
+            {MEGA_MENU_GROUPS.map((group) => {
+              const isOpen = activeDesktopMenu === group.id;
+              const isRouteActive = isGroupRouteActive(group);
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  className={`mega-trigger-btn ${isOpen ? 'open' : ''} ${isRouteActive ? 'route-active' : ''}`}
+                  onMouseEnter={() => openDesktopMenu(group.id)}
+                  onClick={() => setActiveDesktopMenu(isOpen ? null : group.id)}
+                  aria-expanded={isOpen}
+                  style={{ '--group-accent': group.accentColor } as React.CSSProperties}
+                >
+                  <span className="mega-trigger-icon">{group.icon}</span>
+                  <span>{group.label}</span>
+                  {group.badge && (
+                    <span className={`mega-trigger-badge ${group.badgeVariant || ''}`}>
+                      {group.badge}
+                    </span>
+                  )}
+                  <ChevronDown size={14} className={`mega-chevron ${isOpen ? 'rotated' : ''}`} />
+                </button>
+              );
+            })}
           </nav>
 
-          <button 
-            className={`scroll-btn right ${canScrollRight ? 'visible' : ''}`}
-            onClick={() => scrollNav('right')}
-            aria-label="Scroll right"
-          >
-            <ChevronRight size={20} />
-          </button>
+          {currentGroup && (
+            <div
+              className={`desktop-mega-panel cols-${currentGroup.columns.length}`}
+              onMouseEnter={() => openDesktopMenu(currentGroup.id)}
+              style={{ '--group-accent': currentGroup.accentColor } as React.CSSProperties}
+            >
+              <div className="mega-panel-columns">
+                {currentGroup.columns.map((col, idx) => (
+                  <div key={idx} className="mega-panel-col">
+                    <div className="mega-col-title">{col.title}</div>
+                    <div className="mega-col-items">
+                      {col.items.map((item) => (
+                        <NavLink
+                          key={item.to}
+                          to={item.to}
+                          onClick={() => setActiveDesktopMenu(null)}
+                          className={({ isActive }) =>
+                            `mega-menu-item ${isActive ? 'active' : ''}`
+                          }
+                        >
+                          <span className="mega-item-icon">{item.icon}</span>
+                          <div className="mega-item-body">
+                            <div className="mega-item-title">
+                              <span>{item.label}</span>
+                              {item.badge && (
+                                <span
+                                  className="mega-item-badge"
+                                  style={{ background: item.badgeColor || '#10b981' }}
+                                >
+                                  {item.badge}
+                                </span>
+                              )}
+                            </div>
+                            {item.desc && <div className="mega-item-desc">{item.desc}</div>}
+                          </div>
+                        </NavLink>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {currentGroup.footerLink && (
+                <div className="mega-panel-footer">
+                  <Link
+                    to={currentGroup.footerLink.to}
+                    onClick={() => setActiveDesktopMenu(null)}
+                    className="mega-footer-cta"
+                  >
+                    <span>{currentGroup.footerLink.label}</span>
+                    <span aria-hidden="true">→</span>
+                  </Link>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Mobile Navigation Drawer / Menu */}
