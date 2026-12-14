@@ -576,109 +576,27 @@ const Home = () => {
 
   return (
     <div className="animate-fade-in home-container">
-      <section className="home-hero" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-        <img 
-          src="/logo.webp" 
-          alt="RCHG Studio Logo" 
-          width={120}
-          height={120}
-          fetchPriority="high"
-          style={{ width: '120px', height: '120px', borderRadius: '50%', objectFit: 'cover', marginBottom: '1.5rem', boxShadow: '0 8px 24px rgba(0,0,0,0.15)' }} 
-        />
+      <section className="home-hero">
+        <div className="home-hero-brand">
+          <img 
+            src="/logo.webp" 
+            alt="RCHG Studio Logo" 
+            width={88}
+            height={88}
+            fetchPriority="high"
+            className="home-hero-logo"
+          />
+          <span className="home-hero-eyebrow">
+            <Sparkles size={14} /> 40+ Công cụ PDF, AI &amp; Giảng dạy số
+          </span>
+        </div>
+
         <h1 className="home-title text-gradient">
-          Công Cụ PDF & Tiện Ích <span style={{ whiteSpace: 'nowrap' }}>Trực Tuyến</span>
+          Công Cụ PDF &amp; Tiện Ích <span style={{ whiteSpace: 'nowrap' }}>Trực Tuyến</span>
         </h1>
         <p className="home-subtitle">
           Nền tảng tất cả trong một phục vụ công việc văn phòng, xử lý PDF, đồ họa hình ảnh và bộ công cụ số hóa giảng dạy trực quan.
         </p>
-
-        {/* NÚT CÀI ĐẶT ỨNG DỤNG CHO ANDROID, IOS VÀ MÁY TÍNH (WINDOWS, MACBOOK, LINUX) */}
-        <div className="home-app-install-bar">
-          <span className="install-bar-label">
-            <DownloadCloud size={16} /> Cài đặt ứng dụng:
-          </span>
-          <button 
-            type="button" 
-            className="btn-install-badge android"
-            onClick={() => openInstallApp('android')}
-            title="Cài đặt ứng dụng trên điện thoại Android"
-          >
-            <Smartphone size={16} />
-            <span>Android</span>
-          </button>
-          <button 
-            type="button" 
-            className="btn-install-badge ios"
-            onClick={() => openInstallApp('ios')}
-            title="Cài đặt ứng dụng trên iPhone / iPad (iOS)"
-          >
-            <Apple size={16} />
-            <span>iPhone / iPad</span>
-          </button>
-          <button 
-            type="button" 
-            className="btn-install-badge desktop"
-            onClick={() => openInstallApp('desktop')}
-            title="Cài đặt ứng dụng trên máy tính Windows, MacBook, Linux"
-          >
-            <Monitor size={16} />
-            <span>PC / Mac / Linux</span>
-          </button>
-        </div>
-
-        {/* Nổi bật: Truy cập nhanh các tính năng Giáo Dục / LMS / Công tác Đảng hàng đầu */}
-        <div className="hero-quick-shortcuts">
-          <Link to="/cong-tac-dang" className="quick-shortcut-pill" style={{ borderColor: 'rgba(185, 28, 28, 0.3)', background: 'linear-gradient(135deg, #fff5f5 0%, #fff 100%)' }}>
-            <span className="qsp-icon">⭐</span>
-            <div className="qsp-text">
-              <span className="qsp-title" style={{ color: '#b91c1c' }}>
-                Nhóm Chức Năng Công Tác Đảng
-                <span className="hot-tag" style={{ background: '#b91c1c' }}>MỚI</span>
-              </span>
-              <span className="qsp-sub">200+ Biểu mẫu, Mẫu 02A, 02B, Mẫu 3, Cam kết & AI</span>
-            </div>
-            <ArrowRight size={18} className="qsp-arrow" style={{ color: '#b91c1c' }} />
-          </Link>
-
-          <Link to="/quan-ly-diem-danh" className="quick-shortcut-pill featured-qr">
-            <span className="qsp-icon">📍</span>
-            <div className="qsp-text">
-              <span className="qsp-title">
-                Điểm Danh QR Động
-                <span className="hot-tag">MỚI</span>
-              </span>
-              <span className="qsp-sub">Chống gian lận, GPS & đổi mã 8s</span>
-            </div>
-            <ArrowRight size={18} className="qsp-arrow" />
-          </Link>
-
-          <Link to="/quan-ly-thi-trac-nghiem" className="quick-shortcut-pill featured-exam">
-            <span className="qsp-icon">📝</span>
-            <div className="qsp-text">
-              <span className="qsp-title">Khảo Thí & Thi Trắc Nghiệm</span>
-              <span className="qsp-sub">Tự luận, thực hành, xuất LMS</span>
-            </div>
-            <ArrowRight size={18} className="qsp-arrow" />
-          </Link>
-
-          <Link to="/soan-bai-giang-ai" className="quick-shortcut-pill featured-ai">
-            <span className="qsp-icon">📊</span>
-            <div className="qsp-text">
-              <span className="qsp-title">Soạn Slide PPTX AI</span>
-              <span className="qsp-sub">Tạo slide & giáo án 5512</span>
-            </div>
-            <ArrowRight size={18} className="qsp-arrow" />
-          </Link>
-
-          <Link to="/soan-de-thi-ai" className="quick-shortcut-pill featured-ai">
-            <span className="qsp-icon">✨</span>
-            <div className="qsp-text">
-              <span className="qsp-title">Soạn Đề Thi AI</span>
-              <span className="qsp-sub">Bóc tách giáo trình ra đề</span>
-            </div>
-            <ArrowRight size={18} className="qsp-arrow" />
-          </Link>
-        </div>
 
         {/* Thanh tìm kiếm nhanh trực tiếp trên trang chủ */}
         <div className="home-search-container">
@@ -714,6 +632,106 @@ const Home = () => {
               </button>
             </div>
           )}
+        </div>
+
+        {/* Nổi bật: Bento Grid truy cập nhanh các tính năng hàng đầu */}
+        <div className="hero-quick-shortcuts">
+          <Link to="/cong-tac-dang" className="quick-shortcut-pill featured-party">
+            <span className="qsp-icon-box party">
+              <Building2 size={20} />
+            </span>
+            <div className="qsp-text">
+              <span className="qsp-title">
+                Nhóm Chức Năng Công Tác Đảng
+                <span className="hot-tag party">MỚI</span>
+              </span>
+              <span className="qsp-sub">200+ Biểu mẫu, Mẫu 02A, 02B, Mẫu 3, Cam kết &amp; AI</span>
+            </div>
+            <ArrowRight size={18} className="qsp-arrow" />
+          </Link>
+
+          <Link to="/quan-ly-diem-danh" className="quick-shortcut-pill featured-qr">
+            <span className="qsp-icon-box qr">
+              <QrCode size={20} />
+            </span>
+            <div className="qsp-text">
+              <span className="qsp-title">
+                Điểm Danh QR Động
+                <span className="hot-tag">MỚI</span>
+              </span>
+              <span className="qsp-sub">Chống gian lận, GPS &amp; đổi mã 8s</span>
+            </div>
+            <ArrowRight size={18} className="qsp-arrow" />
+          </Link>
+
+          <Link to="/quan-ly-thi-trac-nghiem" className="quick-shortcut-pill featured-exam">
+            <span className="qsp-icon-box exam">
+              <FileCheck2 size={20} />
+            </span>
+            <div className="qsp-text">
+              <span className="qsp-title">Khảo Thí &amp; Thi Trắc Nghiệm</span>
+              <span className="qsp-sub">Tự luận, thực hành, xuất LMS</span>
+            </div>
+            <ArrowRight size={18} className="qsp-arrow" />
+          </Link>
+
+          <Link to="/soan-bai-giang-ai" className="quick-shortcut-pill featured-ai">
+            <span className="qsp-icon-box ai">
+              <Presentation size={20} />
+            </span>
+            <div className="qsp-text">
+              <span className="qsp-title">Soạn Slide PPTX AI</span>
+              <span className="qsp-sub">Tạo slide &amp; giáo án 5512</span>
+            </div>
+            <ArrowRight size={18} className="qsp-arrow" />
+          </Link>
+
+          <Link to="/soan-de-thi-ai" className="quick-shortcut-pill featured-ai">
+            <span className="qsp-icon-box ai">
+              <Sparkles size={20} />
+            </span>
+            <div className="qsp-text">
+              <span className="qsp-title">Soạn Đề Thi AI</span>
+              <span className="qsp-sub">Bóc tách giáo trình ra đề</span>
+            </div>
+            <ArrowRight size={18} className="qsp-arrow" />
+          </Link>
+        </div>
+
+        {/* NÚT CÀI ĐẶT ỨNG DỤNG CHO ANDROID, IOS VÀ MÁY TÍNH */}
+        <div className="home-app-install-bar">
+          <span className="install-bar-label">
+            <DownloadCloud size={15} /> Cài đặt ứng dụng:
+          </span>
+          <div className="install-bar-actions">
+            <button 
+              type="button" 
+              className="btn-install-badge android"
+              onClick={() => openInstallApp('android')}
+              title="Cài đặt ứng dụng trên điện thoại Android"
+            >
+              <Smartphone size={15} />
+              <span>Android</span>
+            </button>
+            <button 
+              type="button" 
+              className="btn-install-badge ios"
+              onClick={() => openInstallApp('ios')}
+              title="Cài đặt ứng dụng trên iPhone / iPad (iOS)"
+            >
+              <Apple size={15} />
+              <span>iPhone / iPad</span>
+            </button>
+            <button 
+              type="button" 
+              className="btn-install-badge desktop"
+              onClick={() => openInstallApp('desktop')}
+              title="Cài đặt ứng dụng trên máy tính Windows, MacBook, Linux"
+            >
+              <Monitor size={15} />
+              <span>PC / Mac / Linux</span>
+            </button>
+          </div>
         </div>
       </section>
 
