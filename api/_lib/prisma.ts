@@ -24,7 +24,7 @@ function getOptimizedDatabaseUrl(): string | undefined {
     }
 
     if (!parsed.searchParams.has('connection_limit')) {
-      parsed.searchParams.set('connection_limit', '10');
+      parsed.searchParams.set('connection_limit', '20');
       changed = true;
     }
 

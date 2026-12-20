@@ -63,10 +63,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // 2. LẤY DANH SÁCH DỮ LIỆU TỪNG ỨNG DỤNG CỦA CHÍNH USER
     if (req.method === 'GET') {
       if (app === 'quizzes') {
-        const rows = await prisma.quizPackage.findMany({
-          where: { userId },
-          orderBy: { createdAt: 'desc' }
-        });
+        const rows = await prisma.$queryRaw<any[]>`
+          SELECT id, title, subject, code, "isOpen", "createdAt",
+                 COALESCE(jsonb_array_length(questions::jsonb), 0)::int AS "questionCount"
+          FROM "QuizPackage"
+          WHERE "userId" = ${userId}
+          ORDER BY "createdAt" DESC
+        `;
         const quizIds = rows.map(r => r.id);
         const subCounts = quizIds.length > 0
           ? await prisma.quizSubmission.groupBy({
@@ -77,31 +80,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           : [];
         const countMap = new Map(subCounts.map(s => [s.quizId, s._count.id]));
         return res.status(200).json(rows.map(r => ({
-          id: r.id,
-          title: r.title,
-          subject: r.subject,
-          code: r.code,
-          isOpen: r.isOpen,
-          questionCount: Array.isArray(r.questions) ? r.questions.length : 0,
-          submissionCount: countMap.get(r.id) || 0,
-          createdAt: r.createdAt
+          ...r,
+          submissionCount: countMap.get(r.id) || 0
         })));
       }
 
       if (app === 'syllabuses') {
-        const rows = await prisma.syllabusSubject.findMany({
-          where: { userId },
-          orderBy: { createdAt: 'desc' }
-        });
-        return res.status(200).json(rows.map(r => ({
-          id: r.id,
-          name: r.name,
-          schoolName: r.schoolName,
-          departmentName: r.departmentName,
-          sourceType: r.sourceType,
-          chapterCount: Array.isArray(r.tree) ? r.tree.length : 0,
-          createdAt: r.createdAt
-        })));
+        const rows = await prisma.$queryRaw<any[]>`
+          SELECT id, name, "schoolName", "departmentName", "sourceType", "createdAt",
+                 COALESCE(jsonb_array_length(tree::jsonb), 0)::int AS "chapterCount"
+          FROM "SyllabusSubject"
+          WHERE "userId" = ${userId}
+          ORDER BY "createdAt" DESC
+        `;
+        return res.status(200).json(rows);
       }
 
       if (app === 'attendance') {
@@ -138,43 +130,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       if (app === 'battles') {
-        const rows = await prisma.liveBattleRoom.findMany({
-          where: { userId },
-          include: { _count: { select: { players: true } } },
-          orderBy: { createdAt: 'desc' }
-        });
-        return res.status(200).json(rows.map(r => ({
-          id: r.id,
-          title: r.title,
-          pinCode: r.pinCode,
-          status: r.status,
-          questionCount: Array.isArray(r.questions) ? r.questions.length : 0,
-          playerCount: r._count.players,
-          createdAt: r.createdAt
-        })));
+        const rows = await prisma.$queryRaw<any[]>`
+          SELECT r.id, r.title, r."pinCode", r.status, r."createdAt",
+                 COALESCE(jsonb_array_length(r.questions::jsonb), 0)::int AS "questionCount",
+                 (SELECT COUNT(*)::int FROM "LiveBattlePlayer" p WHERE p."roomId" = r.id) AS "playerCount"
+          FROM "LiveBattleRoom" r
+          WHERE r."userId" = ${userId}
+          ORDER BY r."createdAt" DESC
+        `;
+        return res.status(200).json(rows);
       }
 
       if (app === 'pdfchats') {
-        const rows = await prisma.pdfChatSession.findMany({
-          where: { userId },
-          select: {
-            id: true,
-            fileName: true,
-            fileSize: true,
-            pageCount: true,
-            messages: true,
-            createdAt: true
-          },
-          orderBy: { createdAt: 'desc' }
-        });
-        return res.status(200).json(rows.map(r => ({
-          id: r.id,
-          fileName: r.fileName,
-          fileSize: r.fileSize,
-          pageCount: r.pageCount,
-          messageCount: Array.isArray(r.messages) ? r.messages.length : 0,
-          createdAt: r.createdAt
-        })));
+        const rows = await prisma.$queryRaw<any[]>`
+          SELECT id, "fileName", "fileSize", "pageCount", "createdAt",
+                 COALESCE(jsonb_array_length(messages::jsonb), 0)::int AS "messageCount"
+          FROM "PdfChatSession"
+          WHERE "userId" = ${userId}
+          ORDER BY "createdAt" DESC
+        `;
+        return res.status(200).json(rows);
       }
 
       return res.status(400).json({ message: 'Ứng dụng không hợp lệ' });

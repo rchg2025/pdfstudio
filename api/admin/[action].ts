@@ -520,40 +520,47 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           });
 
         if (app === 'quizzes') {
-          const where = filterUserId ? { userId: filterUserId } : undefined;
           const [rows, subCounts] = await Promise.all([
-            prisma.quizPackage.findMany({ where, orderBy: { createdAt: 'desc' } }),
+            filterUserId
+              ? prisma.$queryRaw<any[]>`
+                  SELECT id, "userId", title, subject, code, "isOpen", "createdAt",
+                         COALESCE(jsonb_array_length(questions::jsonb), 0)::int AS "questionCount"
+                  FROM "QuizPackage"
+                  WHERE "userId" = ${filterUserId}
+                  ORDER BY "createdAt" DESC
+                `
+              : prisma.$queryRaw<any[]>`
+                  SELECT id, "userId", title, subject, code, "isOpen", "createdAt",
+                         COALESCE(jsonb_array_length(questions::jsonb), 0)::int AS "questionCount"
+                  FROM "QuizPackage"
+                  ORDER BY "createdAt" DESC
+                `,
             prisma.quizSubmission.groupBy({ by: ['quizId'], _count: { id: true } })
           ]);
           const countMap = new Map(subCounts.map(s => [s.quizId, s._count.id]));
           const mapped = rows.map(r => ({
-            id: r.id,
-            userId: r.userId,
-            title: r.title,
-            subject: r.subject,
-            code: r.code,
-            isOpen: r.isOpen,
-            questionCount: Array.isArray(r.questions) ? r.questions.length : 0,
-            submissionCount: countMap.get(r.id) || 0,
-            createdAt: r.createdAt
+            ...r,
+            submissionCount: countMap.get(r.id) || 0
           }));
           return res.status(200).json(attachOwner(mapped));
         }
 
         if (app === 'syllabuses') {
-          const where = filterUserId ? { userId: filterUserId } : undefined;
-          const rows = await prisma.syllabusSubject.findMany({ where, orderBy: { createdAt: 'desc' } });
-          const mapped = rows.map(r => ({
-            id: r.id,
-            userId: r.userId,
-            name: r.name,
-            schoolName: r.schoolName,
-            departmentName: r.departmentName,
-            sourceType: r.sourceType,
-            chapterCount: Array.isArray(r.tree) ? r.tree.length : 0,
-            createdAt: r.createdAt
-          }));
-          return res.status(200).json(attachOwner(mapped));
+          const rows = filterUserId
+            ? await prisma.$queryRaw<any[]>`
+                SELECT id, "userId", name, "schoolName", "departmentName", "sourceType", "createdAt",
+                       COALESCE(jsonb_array_length(tree::jsonb), 0)::int AS "chapterCount"
+                FROM "SyllabusSubject"
+                WHERE "userId" = ${filterUserId}
+                ORDER BY "createdAt" DESC
+              `
+            : await prisma.$queryRaw<any[]>`
+                SELECT id, "userId", name, "schoolName", "departmentName", "sourceType", "createdAt",
+                       COALESCE(jsonb_array_length(tree::jsonb), 0)::int AS "chapterCount"
+                FROM "SyllabusSubject"
+                ORDER BY "createdAt" DESC
+              `;
+          return res.status(200).json(attachOwner(rows));
         }
 
         if (app === 'attendance') {
@@ -597,50 +604,41 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
 
         if (app === 'battles') {
-          const where = filterUserId ? { userId: filterUserId } : undefined;
-          const rows = await prisma.liveBattleRoom.findMany({
-            where,
-            include: { _count: { select: { players: true } } },
-            orderBy: { createdAt: 'desc' }
-          });
-          const mapped = rows.map(r => ({
-            id: r.id,
-            userId: r.userId,
-            title: r.title,
-            pinCode: r.pinCode,
-            status: r.status,
-            questionCount: Array.isArray(r.questions) ? r.questions.length : 0,
-            playerCount: r._count.players,
-            createdAt: r.createdAt
-          }));
-          return res.status(200).json(attachOwner(mapped));
+          const rows = filterUserId
+            ? await prisma.$queryRaw<any[]>`
+                SELECT r.id, r."userId", r.title, r."pinCode", r.status, r."createdAt",
+                       COALESCE(jsonb_array_length(r.questions::jsonb), 0)::int AS "questionCount",
+                       (SELECT COUNT(*)::int FROM "LiveBattlePlayer" p WHERE p."roomId" = r.id) AS "playerCount"
+                FROM "LiveBattleRoom" r
+                WHERE r."userId" = ${filterUserId}
+                ORDER BY r."createdAt" DESC
+              `
+            : await prisma.$queryRaw<any[]>`
+                SELECT r.id, r."userId", r.title, r."pinCode", r.status, r."createdAt",
+                       COALESCE(jsonb_array_length(r.questions::jsonb), 0)::int AS "questionCount",
+                       (SELECT COUNT(*)::int FROM "LiveBattlePlayer" p WHERE p."roomId" = r.id) AS "playerCount"
+                FROM "LiveBattleRoom" r
+                ORDER BY r."createdAt" DESC
+              `;
+          return res.status(200).json(attachOwner(rows));
         }
 
         if (app === 'pdfchats') {
-          const where = filterUserId ? { userId: filterUserId } : undefined;
-          const rows = await prisma.pdfChatSession.findMany({
-            where,
-            select: {
-              id: true,
-              userId: true,
-              fileName: true,
-              fileSize: true,
-              pageCount: true,
-              messages: true,
-              createdAt: true
-            },
-            orderBy: { createdAt: 'desc' }
-          });
-          const mapped = rows.map(r => ({
-            id: r.id,
-            userId: r.userId,
-            fileName: r.fileName,
-            fileSize: r.fileSize,
-            pageCount: r.pageCount,
-            messageCount: Array.isArray(r.messages) ? r.messages.length : 0,
-            createdAt: r.createdAt
-          }));
-          return res.status(200).json(attachOwner(mapped));
+          const rows = filterUserId
+            ? await prisma.$queryRaw<any[]>`
+                SELECT id, "userId", "fileName", "fileSize", "pageCount", "createdAt",
+                       COALESCE(jsonb_array_length(messages::jsonb), 0)::int AS "messageCount"
+                FROM "PdfChatSession"
+                WHERE "userId" = ${filterUserId}
+                ORDER BY "createdAt" DESC
+              `
+            : await prisma.$queryRaw<any[]>`
+                SELECT id, "userId", "fileName", "fileSize", "pageCount", "createdAt",
+                       COALESCE(jsonb_array_length(messages::jsonb), 0)::int AS "messageCount"
+                FROM "PdfChatSession"
+                ORDER BY "createdAt" DESC
+              `;
+          return res.status(200).json(attachOwner(rows));
         }
 
         if (app === 'qarooms') {

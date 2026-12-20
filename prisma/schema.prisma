@@ -46,6 +46,9 @@ model SubscriptionOrder {
   note         String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
 }
 
 model Frame {
@@ -59,6 +62,8 @@ model Frame {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }
 
 model Setting {
@@ -80,6 +85,8 @@ model Visit {
   id        String   @id
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([updatedAt])
 }
 
 model QaRoom {
@@ -106,6 +113,8 @@ model QaQuestion {
   isPinned    Boolean  @default(false)
   answerNote  String?  // Ghi chú câu trả lời của giảng viên nếu có
   createdAt   DateTime @default(now())
+
+  @@index([roomId, createdAt])
 }
 
 model QuizPackage {
@@ -120,6 +129,8 @@ model QuizPackage {
   settings    Json     @default("{}")
   createdAt   DateTime? @default(now())
   updatedAt   DateTime? @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model QuizSubmission {
@@ -143,6 +154,8 @@ model QuizSubmission {
   teacherFeedback  String?  @db.Text
   examQuestions    Json?    @default("[]")
   submittedAt      DateTime? @default(now())
+
+  @@index([quizId, submittedAt])
 }
 
 model SyllabusSubject {
@@ -159,6 +172,8 @@ model SyllabusSubject {
   tree           Json      @default("[]")
   createdAt      DateTime? @default(now())
   updatedAt      DateTime? @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model AttendanceSession {
@@ -178,6 +193,8 @@ model AttendanceSession {
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
   records          AttendanceRecord[]
+
+  @@index([userId, createdAt])
 }
 
 model AttendanceRecord {
@@ -197,6 +214,7 @@ model AttendanceRecord {
   checkedInAt DateTime         @default(now())
 
   @@unique([sessionId, studentId]) // 1 sinh viên chỉ điểm danh 1 lần trong 1 buổi
+  @@index([sessionId, checkedInAt])
 }
 
 // ==========================================
@@ -213,6 +231,8 @@ model LeaderboardGroup {
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
   students    StudentScore[]
+
+  @@index([userId, createdAt])
 }
 
 model StudentScore {
@@ -232,6 +252,7 @@ model StudentScore {
   badges       StudentBadge[]
 
   @@unique([groupId, studentId]) // Mỗi SV duy nhất trong 1 nhóm
+  @@index([groupId, totalPoints])
 }
 
 model PointTransaction {
@@ -241,6 +262,8 @@ model PointTransaction {
   points         Int          // Số điểm (+1, +2, +5, -1...)
   reason         String       // Lý do cộng/trừ điểm (Phát biểu, Làm bài tốt...)
   createdAt      DateTime     @default(now())
+
+  @@index([studentScoreId, createdAt])
 }
 
 model Badge {
@@ -282,6 +305,8 @@ model LiveBattleRoom {
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
   players          LiveBattlePlayer[]
+
+  @@index([userId, createdAt])
 }
 
 model LiveBattlePlayer {
@@ -333,4 +358,6 @@ model PdfChatSession {
   messages         Json               @default("[]") // Lịch sử đoạn chat [{role, content, timestamp, citations}]
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
+
+  @@index([userId, createdAt])
 }
