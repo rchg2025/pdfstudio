@@ -72,6 +72,7 @@
 /* 2 Cột chính */
 .pdf-chat-container {
   flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: 480px 1fr;
   overflow: hidden;
@@ -90,6 +91,7 @@
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -360,11 +362,14 @@
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-height: 0;
+  overflow: hidden;
   background: #f1f5f9;
 }
 
 .chat-messages-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 1.5rem;
   display: flex;
