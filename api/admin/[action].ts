@@ -197,11 +197,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(200).json({ message: 'URL deleted' });
       }
       if (req.method === 'PUT') {
-        const { id, original_url, alias } = req.body;
+        const { id, original_url, alias, is_active } = req.body;
         if (!id) return res.status(400).json({ message: 'Invalid ID' });
+        const updateData: any = {};
+        if (typeof original_url === 'string') updateData.original_url = original_url;
+        if (typeof alias === 'string') updateData.alias = alias;
+        if (typeof is_active === 'boolean') updateData.is_active = is_active;
+
         const updated = await prisma.urls.update({
           where: { id: parseInt(id) },
-          data: { original_url, alias }
+          data: updateData
         });
         return res.status(200).json(updated);
       }

@@ -395,6 +395,25 @@ export default function Admin() {
     }
   };
 
+  const toggleUrlActive = async (u: any) => {
+    const nextActive = u.is_active === false;
+    try {
+      const res = await fetch('/api/admin/urls', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ id: u.id, is_active: nextActive })
+      });
+      if (res.ok) {
+        setUrls(prev => prev.map(item => item.id === u.id ? { ...item, is_active: nextActive } : item));
+        showToast(nextActive ? `Đã kích hoạt link /${u.alias}` : `Đã ngưng kích hoạt link /${u.alias}`, 'success');
+      } else {
+        showToast('Không thể cập nhật trạng thái link', 'error');
+      }
+    } catch {
+      showToast('Lỗi kết nối máy chủ', 'error');
+    }
+  };
+
   const fetchFrames = async () => {
     setLoadingFrames(true);
     try {
@@ -2432,26 +2451,61 @@ export default function Admin() {
                         <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>Rút gọn (Alias)</th>
                         <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>Ngày tạo</th>
                         <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>Lượt click</th>
+                        <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>Trạng thái</th>
                         <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)', position: 'sticky', right: 0, background: 'var(--bg-secondary)', zIndex: 1, borderLeft: '1px solid var(--border)' }}>Hành động</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {paginatedUrls.map((u: any) => (
-                        <tr key={u.id} style={{ borderBottom: '1px solid var(--border)', transition: 'background 0.2s' }}>
+                      {paginatedUrls.map((u: any) => {
+                        const isActive = u.is_active !== false;
+                        return (
+                        <tr key={u.id} style={{ borderBottom: '1px solid var(--border)', transition: 'background 0.2s', opacity: isActive ? 1 : 0.72 }}>
                           <td style={{ padding: '1rem' }}>{u.id}</td>
                           <td style={{ padding: '1rem', maxWidth: '300px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={u.original_url}>{u.original_url}</td>
                           <td style={{ padding: '1rem', fontWeight: 'bold' }}>{u.alias}</td>
                           <td style={{ padding: '1rem' }}>{u.created_at ? new Date(u.created_at).toLocaleString('vi-VN') : '-'}</td>
                           <td style={{ padding: '1rem', fontWeight: 600, color: 'var(--primary)' }}>{u.clicks || 0}</td>
+                          <td style={{ padding: '1rem', whiteSpace: 'nowrap' }}>
+                            <span style={{
+                              padding: '0.25rem 0.6rem',
+                              borderRadius: '999px',
+                              fontSize: '0.75rem',
+                              fontWeight: 700,
+                              background: isActive ? '#dcfce7' : '#fee2e2',
+                              color: isActive ? '#15803d' : '#b91c1c'
+                            }}>
+                              {isActive ? 'Đang kích hoạt' : 'Ngưng kích hoạt'}
+                            </span>
+                          </td>
                           <td style={{ padding: '1rem', position: 'sticky', right: 0, background: 'var(--bg-primary)', zIndex: 1, borderLeft: '1px solid var(--border)' }}>
-                            <div style={{ display: 'flex', gap: '0.5rem' }}>
+                            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'nowrap' }}>
+                              <button
+                                type="button"
+                                onClick={() => toggleUrlActive(u)}
+                                className="btn"
+                                style={{
+                                  padding: '0.5rem 0.65rem',
+                                  background: isActive ? '#f59e0b' : '#10b981',
+                                  color: 'white',
+                                  borderRadius: '0.375rem',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.25rem',
+                                  whiteSpace: 'nowrap'
+                                }}
+                                title={isActive ? 'Ngưng kích hoạt link này' : 'Kích hoạt lại link này'}
+                              >
+                                {isActive ? <Lock size={15} /> : <Unlock size={15} />}
+                                <span className="action-text">{isActive ? 'Ngưng' : 'Kích hoạt'}</span>
+                              </button>
                               <a href={`/${u.alias}`} target="_blank" rel="noopener noreferrer" className="btn" style={{ padding: '0.5rem', background: '#10b981', color: 'white', borderRadius: '0.375rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}><ExternalLink size={16} /><span className="action-text">Truy cập</span></a>
                               <button onClick={() => setEditingUrl(u)} className="btn" style={{ padding: '0.5rem', background: '#3b82f6', color: 'white', borderRadius: '0.375rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}><Edit size={16} /><span className="action-text">Sửa</span></button>
                               <button onClick={() => deleteUrl(u.id)} className="btn" style={{ padding: '0.5rem', background: '#ef4444', color: 'white', borderRadius: '0.375rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}><Trash2 size={16} /><span className="action-text">Xóa</span></button>
                             </div>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
