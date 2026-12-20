@@ -1,10 +1,23 @@
 import React, { useState, useRef, useEffect, type DragEvent } from 'react';
 import heic2any from 'heic2any';
 import { 
-  Move, RefreshCw, Trash2, Smartphone, Image as ImageIcon, 
-  CheckCircle, Download, X, XCircle, CheckCircle2, AlertTriangle, Info, Loader2
+  Move, RefreshCw, Trash2, Image as ImageIcon, 
+  CheckCircle, Download, X, XCircle, CheckCircle2, AlertTriangle, Info, Loader2,
+  RotateCw, Lock, Unlock
 } from 'lucide-react';
 import FileUploadZone from '../components/FileUploadZone';
+
+type InteractionMode =
+  | 'move'
+  | 'rotate'
+  | 'nw'
+  | 'ne'
+  | 'sw'
+  | 'se'
+  | 'n'
+  | 's'
+  | 'e'
+  | 'w';
 
 const WatermarkStudio: React.FC = () => {
   const [baseImgUrl, setBaseImgUrl] = useState<string | null>(null);
@@ -16,6 +29,9 @@ const WatermarkStudio: React.FC = () => {
   const [logoRelX, setLogoRelX] = useState<number>(10);
   const [logoRelY, setLogoRelY] = useState<number>(10);
   const [logoScaleWidth, setLogoScaleWidth] = useState<number>(120);
+  const [logoScaleHeight, setLogoScaleHeight] = useState<number>(120);
+  const [logoAspectRatio, setLogoAspectRatio] = useState<number>(1);
+  const [lockAspectRatio, setLockAspectRatio] = useState<boolean>(true);
   const [logoOpacity, setLogoOpacity] = useState<number>(1.0);
   const [logoRotation, setLogoRotation] = useState<number>(0);
   
@@ -29,10 +45,20 @@ const WatermarkStudio: React.FC = () => {
   const bgFileInput = useRef<HTMLInputElement>(null);
   const logoFileInput = useRef<HTMLInputElement>(null);
 
-  const [isDragging, setIsDragging] = useState(false);
+  const [interactionMode, setInteractionMode] = useState<InteractionMode | null>(null);
   const [pointerId, setPointerId] = useState<number | null>(null);
   
-  const dragStartRef = useRef({ startPointerX: 0, startPointerY: 0, startLogoX: 0, startLogoY: 0 });
+  const dragStartRef = useRef({
+    startPointerX: 0,
+    startPointerY: 0,
+    startRelX: 0,
+    startRelY: 0,
+    startW: 120,
+    startH: 120,
+    startRotation: 0,
+    centerScreenX: 0,
+    centerScreenY: 0,
+  });
 
   // Modals
   const [saveModalOpen, setSaveModalOpen] = useState(false);
@@ -73,11 +99,9 @@ const WatermarkStudio: React.FC = () => {
 
     const widthRatio = displayWidth / resolution.w;
     const visualLogoWidth = logoScaleWidth * widthRatio;
-    
-    const logoAspectRatio = logoImageRef.current.naturalHeight / logoImageRef.current.naturalWidth;
-    const visualLogoHeight = visualLogoWidth * logoAspectRatio;
+    const visualLogoHeight = logoScaleHeight * widthRatio;
 
-    if (isNaN(visualLogoHeight)) return;
+    if (isNaN(visualLogoWidth) || isNaN(visualLogoHeight)) return;
 
     wrapperRef.current.style.width = `${visualLogoWidth}px`;
     wrapperRef.current.style.height = `${visualLogoHeight}px`;
@@ -105,11 +129,11 @@ const WatermarkStudio: React.FC = () => {
       window.removeEventListener('resize', handleResize);
       cancelAnimationFrame(animationFrameId);
     };
-  }, [baseImgUrl, logoImgUrl, logoRelX, logoRelY, logoScaleWidth, logoOpacity, logoRotation, resolution]);
+  }, [baseImgUrl, logoImgUrl, logoRelX, logoRelY, logoScaleWidth, logoScaleHeight, logoOpacity, logoRotation, resolution]);
 
   useEffect(() => {
     updateLogoRendering();
-  }, [logoRelX, logoRelY, logoScaleWidth, logoOpacity, logoRotation, resolution, logoImgUrl]);
+  }, [logoRelX, logoRelY, logoScaleWidth, logoScaleHeight, logoOpacity, logoRotation, resolution, logoImgUrl]);
 
   const showAlert = (title: string, message: string, type: 'info'|'error'|'warning'|'success' = 'info') => {
     setAlertModal({ open: true, title, message, type });
@@ -129,10 +153,12 @@ const WatermarkStudio: React.FC = () => {
     const img = new Image();
     img.onload = () => {
       setResolution({ w: img.naturalWidth, h: img.naturalHeight });
-      const maxSize = Math.floor(Math.min(img.naturalWidth, img.naturalHeight) * 0.95);
+      const maxSize = Math.floor(Math.max(img.naturalWidth, img.naturalHeight) * 1.2);
       setMaxLogoSize(maxSize || 1000);
       const recSize = Math.floor(img.naturalWidth * 0.22);
-      setLogoScaleWidth(recSize || 150);
+      const nextW = recSize || 150;
+      setLogoScaleWidth(nextW);
+      setLogoScaleHeight(Math.round(nextW * logoAspectRatio));
       setBaseImgUrl(url);
     };
     img.src = url;
@@ -156,9 +182,18 @@ const WatermarkStudio: React.FC = () => {
     const url = URL.createObjectURL(processedFile);
     const img = new Image();
     img.onload = () => {
+      const ratio = img.naturalHeight / (img.naturalWidth || 1);
+      setLogoAspectRatio(ratio);
+      setLockAspectRatio(true);
+      setLogoScaleHeight(Math.max(10, Math.round(logoScaleWidth * ratio)));
       setLogoName(processedFile.name);
       setLogoImgUrl(url);
-      setLogoPreset('center');
+      if (resolution) {
+        const normW = (logoScaleWidth / resolution.w) * 100;
+        const normH = ((logoScaleWidth * ratio) / resolution.h) * 100;
+        setLogoRelX(Math.max(0, 50 - normW / 2));
+        setLogoRelY(Math.max(0, 50 - normH / 2));
+      }
     };
     img.src = url;
     if (logoFileInput.current) logoFileInput.current.value = '';
@@ -177,14 +212,13 @@ const WatermarkStudio: React.FC = () => {
   };
 
   const setLogoPreset = (preset: string) => {
-    if (!resolution || !logoImageRef.current) return;
+    if (!resolution) return;
     
     const w = resolution.w;
     const h = resolution.h;
 
-    const logoAspectRatio = logoImageRef.current.naturalHeight / logoImageRef.current.naturalWidth;
     const normLogoW = (logoScaleWidth / w) * 100; 
-    const normLogoH = ((logoScaleWidth * logoAspectRatio) / h) * 100; 
+    const normLogoH = (logoScaleHeight / h) * 100; 
 
     const margin = 2.5;
     let relX = logoRelX;
@@ -209,50 +243,149 @@ const WatermarkStudio: React.FC = () => {
     setLogoRelY(relY);
   };
 
-  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  const startInteraction = (mode: InteractionMode, e: React.PointerEvent<HTMLElement>) => {
     e.preventDefault();
-    setIsDragging(true);
-    setPointerId(e.pointerId);
-    e.currentTarget.setPointerCapture(e.pointerId);
+    e.stopPropagation();
+    if (!baseImageRef.current || !wrapperRef.current) return;
 
-    const rect = e.currentTarget.getBoundingClientRect();
-    const parentRect = baseImageRef.current!.getBoundingClientRect();
+    setInteractionMode(mode);
+    setPointerId(e.pointerId);
+    wrapperRef.current.setPointerCapture(e.pointerId);
+
+    const parentRect = baseImageRef.current.getBoundingClientRect();
+    const displayWidth = baseImageRef.current.clientWidth;
+    const displayHeight = baseImageRef.current.clientHeight;
+    const widthRatio = resolution ? displayWidth / resolution.w : 1;
+
+    const visualW = logoScaleWidth * widthRatio;
+    const visualH = logoScaleHeight * widthRatio;
+    const startX = (logoRelX / 100) * displayWidth;
+    const startY = (logoRelY / 100) * displayHeight;
 
     dragStartRef.current = {
       startPointerX: e.clientX,
       startPointerY: e.clientY,
-      startLogoX: rect.left - parentRect.left,
-      startLogoY: rect.top - parentRect.top
+      startRelX: logoRelX,
+      startRelY: logoRelY,
+      startW: logoScaleWidth,
+      startH: logoScaleHeight,
+      startRotation: logoRotation,
+      centerScreenX: parentRect.left + startX + visualW / 2,
+      centerScreenY: parentRect.top + startY + visualH / 2,
     };
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isDragging || e.pointerId !== pointerId) return;
+    if (!interactionMode || e.pointerId !== pointerId || !baseImageRef.current || !resolution) return;
     e.preventDefault();
 
-    const deltaX = e.clientX - dragStartRef.current.startPointerX;
-    const deltaY = e.clientY - dragStartRef.current.startPointerY;
+    const displayWidth = baseImageRef.current.clientWidth;
+    const displayHeight = baseImageRef.current.clientHeight;
+    const widthRatio = displayWidth / resolution.w;
+    if (!displayWidth || !displayHeight || !widthRatio) return;
 
-    const proposedX = dragStartRef.current.startLogoX + deltaX;
-    const proposedY = dragStartRef.current.startLogoY + deltaY;
+    if (interactionMode === 'move') {
+      const deltaX = e.clientX - dragStartRef.current.startPointerX;
+      const deltaY = e.clientY - dragStartRef.current.startPointerY;
 
-    const displayWidth = baseImageRef.current!.clientWidth;
-    const displayHeight = baseImageRef.current!.clientHeight;
+      const startX = (dragStartRef.current.startRelX / 100) * displayWidth;
+      const startY = (dragStartRef.current.startRelY / 100) * displayHeight;
+      const visualW = dragStartRef.current.startW * widthRatio;
+      const visualH = dragStartRef.current.startH * widthRatio;
 
-    const dragWidth = wrapperRef.current!.clientWidth;
-    const dragHeight = wrapperRef.current!.clientHeight;
+      const clampedX = Math.max(-visualW * 0.5, Math.min(displayWidth - visualW * 0.5, startX + deltaX));
+      const clampedY = Math.max(-visualH * 0.5, Math.min(displayHeight - visualH * 0.5, startY + deltaY));
 
-    const clampedX = Math.max(0, Math.min(displayWidth - dragWidth, proposedX));
-    const clampedY = Math.max(0, Math.min(displayHeight - dragHeight, proposedY));
+      setLogoRelX((clampedX / displayWidth) * 100);
+      setLogoRelY((clampedY / displayHeight) * 100);
+      return;
+    }
 
-    setLogoRelX((clampedX / displayWidth) * 100);
-    setLogoRelY((clampedY / displayHeight) * 100);
+    if (interactionMode === 'rotate') {
+      const dx = e.clientX - dragStartRef.current.centerScreenX;
+      const dy = e.clientY - dragStartRef.current.centerScreenY;
+      let angleDeg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI + 90);
+      if (angleDeg < 0) angleDeg += 360;
+      setLogoRotation(angleDeg % 360);
+      return;
+    }
+
+    // Resize along rotated local axes
+    const dx = e.clientX - dragStartRef.current.startPointerX;
+    const dy = e.clientY - dragStartRef.current.startPointerY;
+    const rad = (dragStartRef.current.startRotation * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+
+    const localDx = (dx * cos + dy * sin) / widthRatio;
+    const localDy = (-dx * sin + dy * cos) / widthRatio;
+
+    const { startW, startH, startRelX, startRelY } = dragStartRef.current;
+    const startXOrig = (startRelX / 100) * resolution.w;
+    const startYOrig = (startRelY / 100) * resolution.h;
+    const startCx = startXOrig + startW / 2;
+    const startCy = startYOrig + startH / 2;
+
+    const minSize = 16;
+    const maxW = Math.max(resolution.w * 1.5, 400);
+    const maxH = Math.max(resolution.h * 1.5, 400);
+
+    let newW = startW;
+    let newH = startH;
+    let signX = 0;
+    let signY = 0;
+
+    if (interactionMode.includes('e')) {
+      newW = Math.max(minSize, Math.min(maxW, startW + localDx));
+      signX = 1;
+    } else if (interactionMode.includes('w')) {
+      newW = Math.max(minSize, Math.min(maxW, startW - localDx));
+      signX = -1;
+    }
+
+    if (interactionMode.includes('s')) {
+      newH = Math.max(minSize, Math.min(maxH, startH + localDy));
+      signY = 1;
+    } else if (interactionMode.includes('n')) {
+      newH = Math.max(minSize, Math.min(maxH, startH - localDy));
+      signY = -1;
+    }
+
+    const isCorner = interactionMode.length === 2;
+    if (isCorner && lockAspectRatio) {
+      const ratio = startH / (startW || 1);
+      const scaleW = newW / startW;
+      const scaleH = newH / startH;
+      const dominantScale = Math.abs(scaleW - 1) >= Math.abs(scaleH - 1) ? scaleW : scaleH;
+      newW = Math.max(minSize, Math.min(maxW, startW * dominantScale));
+      newH = Math.max(minSize, Math.min(maxH, newW * ratio));
+    } else if (!isCorner && lockAspectRatio) {
+      // Dragging an edge handle freely adjusts width or height independently
+      setLockAspectRatio(false);
+    }
+
+    const localShiftX = ((newW - startW) / 2) * signX;
+    const localShiftY = ((newH - startH) / 2) * signY;
+    const screenShiftX = localShiftX * cos - localShiftY * sin;
+    const screenShiftY = localShiftX * sin + localShiftY * cos;
+
+    const newCx = startCx + screenShiftX;
+    const newCy = startCy + screenShiftY;
+    const newXOrig = newCx - newW / 2;
+    const newYOrig = newCy - newH / 2;
+
+    setLogoScaleWidth(Math.round(newW));
+    setLogoScaleHeight(Math.round(newH));
+    setLogoRelX((newXOrig / resolution.w) * 100);
+    setLogoRelY((newYOrig / resolution.h) * 100);
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isDragging && e.pointerId === pointerId) {
-      setIsDragging(false);
-      e.currentTarget.releasePointerCapture(pointerId);
+    if (interactionMode && e.pointerId === pointerId) {
+      setInteractionMode(null);
+      if (wrapperRef.current?.hasPointerCapture(pointerId)) {
+        wrapperRef.current.releasePointerCapture(pointerId);
+      }
     }
   };
 
@@ -273,8 +406,7 @@ const WatermarkStudio: React.FC = () => {
     ctx.drawImage(baseImageRef.current, 0, 0, originW, originH);
 
     const actualLogoW = logoScaleWidth;
-    const logoAspectRatio = logoImageRef.current.naturalHeight / logoImageRef.current.naturalWidth;
-    const actualLogoH = actualLogoW * logoAspectRatio;
+    const actualLogoH = logoScaleHeight;
 
     const actualX = (logoRelX / 100) * originW;
     const actualY = (logoRelY / 100) * originH;
@@ -370,18 +502,39 @@ const WatermarkStudio: React.FC = () => {
                           {logoImgUrl && (
                               <div 
                                 ref={wrapperRef}
-                                onPointerDown={onPointerDown}
+                                onPointerDown={(e) => startInteraction('move', e)}
                                 onPointerMove={onPointerMove}
                                 onPointerUp={onPointerUp}
                                 onPointerCancel={onPointerUp}
-                                className={`absolute cursor-move group select-none touch-none accelerated ${isDragging ? 'ring-2 ring-blue-500/80 shadow-2xl' : ''}`}
-                                style={{ top: 0, left: 0, width: '100px', height: 'auto' }}
+                                className={`absolute cursor-move group select-none touch-none accelerated ${interactionMode ? 'ring-2 ring-blue-500/80 shadow-2xl' : ''}`}
+                                style={{ top: 0, left: 0, width: '100px', height: '100px' }}
                               >
-                                  <img ref={logoImageRef} src={logoImgUrl} alt="Logo" className="w-full h-full object-contain pointer-events-none opacity-100 select-none drop-shadow-sm" />
-                                  <div className="absolute -inset-1 border-2 border-dashed border-blue-500 rounded scale-100 opacity-0 group-hover:opacity-100 group-active:opacity-100 pointer-events-none transition-opacity duration-150"></div>
-                                  <div className="absolute -top-3 -right-3 bg-blue-600 text-white p-1.5 rounded-full shadow-md opacity-0 group-hover:opacity-100 group-active:opacity-100 transition-opacity">
-                                      <Move className="w-3 h-3" />
+                                  <img ref={logoImageRef} src={logoImgUrl} alt="Logo" className="w-full h-full object-fill pointer-events-none opacity-100 select-none drop-shadow-sm" />
+                                  <div className={`absolute inset-0 border-2 border-dashed border-blue-500 rounded pointer-events-none transition-opacity duration-150 ${interactionMode ? 'opacity-100' : 'opacity-65 group-hover:opacity-100'}`}></div>
+
+                                  {/* Rotate Handle */}
+                                  <div
+                                    onPointerDown={(e) => startInteraction('rotate', e)}
+                                    title="Kéo để xoay góc logo"
+                                    className="absolute -top-8 left-1/2 -translate-x-1/2 flex flex-col items-center cursor-grab active:cursor-grabbing z-20"
+                                  >
+                                    <div className="w-6 h-6 rounded-full bg-blue-600 text-white shadow-md flex items-center justify-center hover:scale-110 transition-transform border-2 border-white">
+                                      <RotateCw className="w-3 h-3" />
+                                    </div>
+                                    <div className="w-0.5 h-2.5 bg-blue-500"></div>
                                   </div>
+
+                                  {/* 4 Corner Handles (Proportional Resize) */}
+                                  <div onPointerDown={(e) => startInteraction('nw', e)} title="Kéo góc để phóng to/thu nhỏ" className="absolute -top-1.5 -left-1.5 w-3.5 h-3.5 bg-white border-2 border-blue-600 rounded-sm shadow cursor-nwse-resize z-20 hover:scale-125 transition-transform" />
+                                  <div onPointerDown={(e) => startInteraction('ne', e)} title="Kéo góc để phóng to/thu nhỏ" className="absolute -top-1.5 -right-1.5 w-3.5 h-3.5 bg-white border-2 border-blue-600 rounded-sm shadow cursor-nesw-resize z-20 hover:scale-125 transition-transform" />
+                                  <div onPointerDown={(e) => startInteraction('sw', e)} title="Kéo góc để phóng to/thu nhỏ" className="absolute -bottom-1.5 -left-1.5 w-3.5 h-3.5 bg-white border-2 border-blue-600 rounded-sm shadow cursor-nesw-resize z-20 hover:scale-125 transition-transform" />
+                                  <div onPointerDown={(e) => startInteraction('se', e)} title="Kéo góc để phóng to/thu nhỏ" className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 bg-white border-2 border-blue-600 rounded-sm shadow cursor-nwse-resize z-20 hover:scale-125 transition-transform" />
+
+                                  {/* 4 Edge Handles (Free Width / Height Resize) */}
+                                  <div onPointerDown={(e) => startInteraction('n', e)} title="Kéo cạnh trên để chỉnh chiều cao" className="absolute -top-1 left-1/2 -translate-x-1/2 w-5 h-2 bg-white border border-blue-600 rounded-full shadow cursor-ns-resize z-20 hover:scale-110 transition-transform" />
+                                  <div onPointerDown={(e) => startInteraction('s', e)} title="Kéo cạnh dưới để chỉnh chiều cao" className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-5 h-2 bg-white border border-blue-600 rounded-full shadow cursor-ns-resize z-20 hover:scale-110 transition-transform" />
+                                  <div onPointerDown={(e) => startInteraction('w', e)} title="Kéo cạnh trái để chỉnh chiều rộng" className="absolute top-1/2 -left-1 -translate-y-1/2 w-2 h-5 bg-white border border-blue-600 rounded-full shadow cursor-ew-resize z-20 hover:scale-110 transition-transform" />
+                                  <div onPointerDown={(e) => startInteraction('e', e)} title="Kéo cạnh phải để chỉnh chiều rộng" className="absolute top-1/2 -right-1 -translate-y-1/2 w-2 h-5 bg-white border border-blue-600 rounded-full shadow cursor-ew-resize z-20 hover:scale-110 transition-transform" />
                               </div>
                           )}
                       </div>
@@ -403,8 +556,8 @@ const WatermarkStudio: React.FC = () => {
                           )}
                       </div>
                       <div className="text-xs text-slate-500 flex items-center gap-1.5">
-                          <Smartphone className="w-4 h-4 text-blue-500" />
-                          <span>Giữ & kéo logo để chỉnh vị trí tự do</span>
+                          <Move className="w-4 h-4 text-blue-500" />
+                          <span>Kéo logo để di chuyển, kéo 4 góc/cạnh để chỉnh kích thước tự do</span>
                       </div>
                   </div>
               )}
@@ -475,9 +628,41 @@ const WatermarkStudio: React.FC = () => {
                       <div>
                           <div className="flex justify-between items-center mb-2">
                               <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Kích thước</label>
-                              <span className="text-xs text-blue-600 bg-blue-50 px-2 py-0.5 rounded font-mono font-bold">{logoScaleWidth}px</span>
+                              <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const nextLock = !lockAspectRatio;
+                                      setLockAspectRatio(nextLock);
+                                      if (nextLock) {
+                                        setLogoScaleHeight(Math.max(16, Math.round(logoScaleWidth * logoAspectRatio)));
+                                      }
+                                    }}
+                                    className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded font-semibold border transition ${lockAspectRatio ? 'bg-blue-50 text-blue-600 border-blue-200' : 'bg-slate-50 text-slate-500 border-slate-200'}`}
+                                    title={lockAspectRatio ? 'Đang khóa tỷ lệ gốc' : 'Đang chỉnh tự do rộng/cao'}
+                                  >
+                                    {lockAspectRatio ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                                    {lockAspectRatio ? 'Khóa tỷ lệ' : 'Tự do'}
+                                  </button>
+                                  <span className="text-xs text-blue-600 bg-blue-50 px-2 py-0.5 rounded font-mono font-bold">
+                                    {logoScaleWidth}×{logoScaleHeight}px
+                                  </span>
+                              </div>
                           </div>
-                          <input type="range" min="10" max={maxLogoSize} value={logoScaleWidth} onChange={(e) => setLogoScaleWidth(parseInt(e.target.value))} className="w-full accent-blue-600 h-1.5 bg-slate-200 rounded-lg cursor-pointer" />
+                          <input
+                            type="range"
+                            min="16"
+                            max={maxLogoSize}
+                            value={logoScaleWidth}
+                            onChange={(e) => {
+                              const nextW = parseInt(e.target.value);
+                              setLogoScaleWidth(nextW);
+                              if (lockAspectRatio) {
+                                setLogoScaleHeight(Math.max(16, Math.round(nextW * logoAspectRatio)));
+                              }
+                            }}
+                            className="w-full accent-blue-600 h-1.5 bg-slate-200 rounded-lg cursor-pointer"
+                          />
                       </div>
 
                       <div>
