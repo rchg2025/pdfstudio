@@ -517,32 +517,70 @@ export async function sendSubscriptionSuccessEmail(userObj: {
   }
 }
 
+export type ExpirationEmailStage = 'expired_0d' | 'expired_5d' | 'deleted_7d';
+
 /**
- * Gửi email cảnh báo sắp hết hạn (trước 20 ngày, trước 10 ngày, hoặc đã hết hạn)
+ * Gửi email cảnh báo hết hạn (0 ngày), cảnh báo xóa sau 5 ngày, hoặc thông báo đã xóa vĩnh viễn sau 7 ngày
  */
-export async function sendExpirationWarningEmail(userObj: {
-  email: string;
-  name?: string | null;
-}, daysLeft: number, expiresAt: Date | null) {
+export async function sendExpirationLifecycleEmail(
+  userObj: {
+    email: string;
+    name?: string | null;
+  },
+  stage: ExpirationEmailStage,
+  expiresAt: Date | null
+): Promise<boolean> {
   try {
     const mailSetup = await getMailTransporter();
-    if (!mailSetup) return;
+    if (!mailSetup) return false;
     const { transporter, user } = mailSetup;
 
     const expiresDateStr = expiresAt ? new Date(expiresAt).toLocaleDateString('vi-VN') : '';
-    let title = '';
-    let headline = '';
-    let alertColor = '#f59e0b';
-    let alertBg = '#fffbeb';
+    const deleteDateStr = expiresAt
+      ? new Date(new Date(expiresAt).getTime() + 7 * 24 * 60 * 60 * 1000).toLocaleDateString('vi-VN')
+      : '';
 
-    if (daysLeft === 0) {
-      title = 'Tài Khoản Đã Hết Hạn Dịch Vụ';
-      headline = 'Thời hạn sử dụng tài khoản của bạn tại RCHG Studio đã chính thức kết thúc vào hôm nay.';
-      alertColor = '#dc2626';
-      alertBg = '#fef2f2';
+    let title = '';
+    let headerGradient = 'linear-gradient(135deg, #b91c1c 0%, #dc2626 100%)';
+    let headline = '';
+    let alertColor = '#dc2626';
+    let alertBg = '#fef2f2';
+    let bodyParagraph = '';
+    let dataWarningBox = '';
+    let ctaHref = 'https://tienich.ite.id.vn/dashboard';
+    let ctaText = '👉 Gia Hạn Thời Gian Sử Dụng Ngay';
+
+    if (stage === 'expired_0d') {
+      title = 'Tài Khoản Đã Hết Hạn & Cảnh Báo Xóa Sau 7 Ngày';
+      headline = `Thời hạn sử dụng tài khoản của bạn tại RCHG Studio đã kết thúc vào ngày ${expiresDateStr}.`;
+      bodyParagraph =
+        'Tài khoản của bạn hiện đã tạm ngừng quyền truy cập các dịch vụ nâng cao. Nếu bạn không thực hiện gia hạn trong vòng <strong>7 ngày</strong> (đến hết ngày <strong>' +
+        deleteDateStr +
+        '</strong>), hệ thống sẽ tự động xóa vĩnh viễn tài khoản của bạn.';
+      dataWarningBox =
+        '⚠️ <strong>Lưu ý quan trọng về dữ liệu:</strong> Khi tài khoản bị xóa vĩnh viễn, toàn bộ dữ liệu bạn đã tạo trên các ứng dụng liên quan (Đề thi trắc nghiệm, Đề cương & Soạn đề AI, Điểm danh QR, Bảng vinh danh, Đấu trường Live, Khung hình & Ghép ảnh, Hỏi đáp PDF AI, Link rút gọn QR...) sẽ <strong>không còn được lưu trữ trên hệ thống</strong> và không thể khôi phục.';
+    } else if (stage === 'expired_5d') {
+      title = 'Cảnh Báo Khẩn: Còn 2 Ngày Trước Khi Xóa Tài Khoản Vĩnh Viễn';
+      headerGradient = 'linear-gradient(135deg, #991b1b 0%, #dc2626 100%)';
+      headline = `Tài khoản của bạn đã hết hạn từ ngày ${expiresDateStr} (đã quá 5 ngày chưa gia hạn).`;
+      bodyParagraph =
+        'Chỉ còn <strong>2 ngày</strong> nữa (dự kiến ngày <strong>' +
+        deleteDateStr +
+        '</strong>), hệ thống sẽ tiến hành <strong>xóa vĩnh viễn tài khoản</strong> của bạn do quá thời hạn gia hạn quy định.';
+      dataWarningBox =
+        '🚨 <strong>Cảnh báo mất dữ liệu vĩnh viễn:</strong> Ngay khi tài khoản bị xóa, mọi dữ liệu thuộc các ứng dụng liên quan (Đề thi trắc nghiệm, Đề cương & Soạn đề AI, Điểm danh QR, Bảng vinh danh, Đấu trường Live, Khung hình & Ghép ảnh, Hỏi đáp PDF AI, Link rút gọn QR...) sẽ <strong>bị xóa sạch và không còn được lưu trữ trên hệ thống</strong>. Vui lòng gia hạn ngay hôm nay để giữ nguyên toàn bộ dữ liệu.';
     } else {
-      title = `Tài Khoản Sắp Hết Hạn (Còn ${daysLeft} Ngày)`;
-      headline = `Thời hạn sử dụng tài khoản của bạn tại RCHG Studio sẽ kết thúc vào ngày ${expiresDateStr} (còn lại ${daysLeft} ngày).`;
+      title = 'Thông Báo Tài Khoản Đã Bị Xóa Vĩnh Viễn';
+      headerGradient = 'linear-gradient(135deg, #334155 0%, #0f172a 100%)';
+      alertColor = '#991b1b';
+      alertBg = '#fef2f2';
+      headline = `Tài khoản ${userObj.email} đã quá hạn 7 ngày (hết hạn từ ${expiresDateStr}) và đã bị xóa vĩnh viễn khỏi hệ thống RCHG Studio.`;
+      bodyParagraph =
+        'Theo chính sách lưu trữ tài khoản quá hạn, tài khoản của bạn đã được gỡ bỏ hoàn toàn khỏi hệ thống do không phát sinh gia hạn sau 7 ngày kể từ ngày hết hạn.';
+      dataWarningBox =
+        '🗑️ <strong>Thông tin dữ liệu liên quan:</strong> Cùng với việc xóa tài khoản, toàn bộ dữ liệu ở các ứng dụng liên quan (Đề thi trắc nghiệm, Đề cương & Soạn đề AI, Điểm danh QR, Bảng vinh danh, Đấu trường Live, Khung hình & Ghép ảnh, Hỏi đáp PDF AI, Link rút gọn QR...) <strong>không còn được lưu trữ trên hệ thống</strong>. Nếu có nhu cầu sử dụng lại trong tương lai, bạn vui lòng đăng ký tài khoản mới.';
+      ctaHref = 'https://tienich.ite.id.vn/register';
+      ctaText = '✨ Đăng Ký Tài Khoản Mới Tại RCHG Studio';
     }
 
     const html = `
@@ -553,37 +591,40 @@ export async function sendExpirationWarningEmail(userObj: {
 <style>
   body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f1f5f9; margin: 0; padding: 0; }
   .container { max-width: 600px; margin: 30px auto; background: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); border: 1px solid #e2e8f0; }
-  .header { background: ${daysLeft === 0 ? 'linear-gradient(135deg, #b91c1c 0%, #dc2626 100%)' : 'linear-gradient(135deg, #d97706 0%, #f59e0b 100%)'}; padding: 30px 24px; text-align: center; color: #ffffff; }
-  .header h1 { margin: 0; font-size: 22px; font-weight: 700; }
-  .content { padding: 32px 28px; }
-  .alert-box { background: ${alertBg}; border: 1.5px solid ${alertColor}; border-radius: 10px; padding: 16px; color: ${alertColor}; font-weight: 600; font-size: 14px; margin: 20px 0; }
-  .btn { display: inline-block; background: #2563eb; color: #ffffff !important; font-weight: 700; font-size: 15px; padding: 14px 28px; border-radius: 8px; text-decoration: none; margin-top: 15px; }
+  .header { background: ${headerGradient}; padding: 28px 24px; text-align: center; color: #ffffff; }
+  .header h1 { margin: 0; font-size: 21px; font-weight: 700; line-height: 1.35; }
+  .content { padding: 30px 28px; }
+  .alert-box { background: ${alertBg}; border: 1.5px solid ${alertColor}; border-radius: 10px; padding: 16px; color: ${alertColor}; font-weight: 600; font-size: 14px; margin: 18px 0; line-height: 1.55; }
+  .warning-box { background: #fff7ed; border: 1px solid #fdba74; border-radius: 10px; padding: 15px 16px; color: #9a3412; font-size: 13.5px; line-height: 1.6; margin: 18px 0; }
+  .btn { display: inline-block; background: ${stage === 'deleted_7d' ? '#0f172a' : '#2563eb'}; color: #ffffff !important; font-weight: 700; font-size: 15px; padding: 14px 28px; border-radius: 8px; text-decoration: none; margin-top: 12px; }
   .footer { background: #f8fafc; padding: 20px; text-align: center; font-size: 13px; color: #94a3b8; border-top: 1px solid #e2e8f0; }
 </style>
 </head>
 <body>
   <div class="container">
     <div class="header">
-      <h1>⏰ ${title}</h1>
+      <h1>${stage === 'deleted_7d' ? '🗑️' : '⏰'} ${title}</h1>
     </div>
     <div class="content">
       <p style="font-size: 15px; color: #334155; margin-top: 0;">
         Xin chào <strong>${userObj.name || userObj.email}</strong>,
       </p>
-      
+
       <div class="alert-box">
         ${headline}
       </div>
 
-      <p style="font-size: 14px; color: #475569; line-height: 1.6;">
-        ${daysLeft === 0 
-          ? 'Để tiếp tục truy cập các công cụ yêu cầu đăng nhập, lưu trữ đề thi và xuất dữ liệu, vui lòng thực hiện gia hạn thời gian sử dụng tài khoản.'
-          : 'Để quá trình sử dụng và giảng dạy không bị gián đoạn, bạn có thể thực hiện gia hạn ngay hôm nay.'}
+      <p style="font-size: 14px; color: #475569; line-height: 1.65;">
+        ${bodyParagraph}
       </p>
 
+      <div class="warning-box">
+        ${dataWarningBox}
+      </div>
+
       <div style="text-align: center; margin-top: 24px;">
-        <a href="https://tienich.ite.id.vn/dashboard" class="btn" target="_blank">
-          👉 Gia Hạn Thời Gian Sử Dụng Ngay
+        <a href="${ctaHref}" class="btn" target="_blank">
+          ${ctaText}
         </a>
       </div>
     </div>
@@ -601,8 +642,10 @@ export async function sendExpirationWarningEmail(userObj: {
       subject: `[RCHG Studio] ${title}`,
       html
     });
+    return true;
   } catch (err: any) {
-    console.error(`Lỗi khi gửi email cảnh báo hết hạn (${daysLeft} ngày):`, err.message);
+    console.error(`Lỗi khi gửi email vòng đời hết hạn (${stage}):`, err.message);
+    return false;
   }
 }
 

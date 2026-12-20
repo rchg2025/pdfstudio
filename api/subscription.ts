@@ -280,53 +280,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
 
-    // 4. Kiểm tra và gửi email cảnh báo hết hạn (trước 20 ngày, trước 10 ngày, và ngày hết hạn)
+    // 4. Kiểm tra và gửi email hết hạn (0 ngày, 5 ngày) và xóa vĩnh viễn sau 7 ngày
     if (action === 'check-expirations') {
-      const now = new Date();
-      const users = await prisma.user.findMany({
-        where: {
-          role: { not: 'ADMIN' },
-          isLifetime: false,
-          subscriptionExpiresAt: { not: null }
-        },
-        select: {
-          id: true,
-          email: true,
-          name: true,
-          subscriptionExpiresAt: true
-        }
-      });
-
-      const { sendExpirationWarningEmail } = await import('./_lib/email.js');
-      let sentCount = 0;
-
-      for (const u of users) {
-        if (!u.subscriptionExpiresAt) continue;
-        const diffMs = new Date(u.subscriptionExpiresAt).getTime() - now.getTime();
-        const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-
-        // Kiểm tra đúng mốc 20 ngày, 10 ngày hoặc 0 ngày (đã hết hạn)
-        if (diffDays === 20 || diffDays === 10 || diffDays === 0) {
-          // Lưu tracking vào Setting để không gửi trùng lặp trong ngày
-          const dateStr = now.toISOString().split('T')[0];
-          const trackKey = `warn_email_${u.id}_${diffDays}d_${dateStr}`;
-          const existingTrack = await prisma.setting.findUnique({
-            where: { key: trackKey }
-          });
-
-          if (!existingTrack) {
-            await sendExpirationWarningEmail(u, diffDays, u.subscriptionExpiresAt);
-            await prisma.setting.create({
-              data: { key: trackKey, value: new Date().toISOString() }
-            });
-            sentCount++;
-          }
-        }
-      }
+      const { processAccountExpirations } = await import('./_lib/expiration.js');
+      const { sentCount, deletedCount } = await processAccountExpirations();
 
       return res.status(200).json({
-        message: `Đã kiểm tra thời hạn và gửi ${sentCount} email cảnh báo.`,
-        sentCount
+        message: `Đã kiểm tra thời hạn: gửi ${sentCount} email, xóa vĩnh viễn ${deletedCount} tài khoản quá hạn 7 ngày.`,
+        sentCount,
+        deletedCount
       });
     }
 

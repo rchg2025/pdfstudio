@@ -279,55 +279,13 @@ if (fs.existsSync(distPath)) {
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`🚀 PDFStudio server running at http://0.0.0.0:${PORT}`);
 
-  // Chạy background worker kiểm tra hạn dùng & gửi email cảnh báo (20 ngày, 10 ngày, hết hạn)
+  // Chạy background worker kiểm tra hạn dùng: gửi 1 lần lúc hết hạn, 1 lần sau 5 ngày, và xóa vĩnh viễn sau 7 ngày
   const runExpirationCheck = async () => {
     try {
-      const { prisma } = await import('./api/_lib/prisma.js');
-      const now = new Date();
-      const users = await prisma.user.findMany({
-        where: {
-          role: { not: 'ADMIN' },
-          isLifetime: false,
-          subscriptionExpiresAt: { not: null }
-        },
-        select: {
-          id: true,
-          email: true,
-          name: true,
-          subscriptionExpiresAt: true
-        }
-      });
-
-      const { sendExpirationWarningEmail } = await import('./api/_lib/email.js');
-      for (const u of users) {
-        if (!u.subscriptionExpiresAt) continue;
-        const diffMs = new Date(u.subscriptionExpiresAt).getTime() - now.getTime();
-        const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-
-        if (diffDays <= 0) {
-          // Tự động chuyển trạng thái thành DISABLED nếu hết hạn
-          await prisma.user.update({
-            where: { id: u.id },
-            data: { role: 'DISABLED' }
-          }).catch(e => console.error(`[ExpirationJob] Lỗi cập nhật DISABLED cho user ${u.email}:`, e.message));
-        }
-
-        if (diffDays === 20 || diffDays === 10 || diffDays <= 0) {
-          const dateStr = now.toISOString().split('T')[0];
-          const tagDays = diffDays <= 0 ? 0 : diffDays;
-          const trackKey = `warn_email_${u.id}_${tagDays}d_${dateStr}`;
-          const existingTrack = await prisma.setting.findUnique({
-            where: { key: trackKey }
-          });
-
-          if (!existingTrack) {
-            await sendExpirationWarningEmail(u, tagDays, u.subscriptionExpiresAt);
-            await prisma.setting.create({
-              data: { key: trackKey, value: new Date().toISOString() }
-            });
-            console.log(`[ExpirationJob] Đã gửi email cảnh báo ${tagDays} ngày cho ${u.email}`);
-          }
-        }
+      const { processAccountExpirations } = await import('./api/_lib/expiration.js');
+      const { sentCount, deletedCount } = await processAccountExpirations();
+      if (sentCount > 0 || deletedCount > 0) {
+        console.log(`[ExpirationJob] Hoàn tất: gửi ${sentCount} email, xóa vĩnh viễn ${deletedCount} tài khoản quá hạn 7 ngày.`);
       }
     } catch (err: any) {
       console.error('[ExpirationJob] Lỗi kiểm tra hết hạn tự động:', err.message);
