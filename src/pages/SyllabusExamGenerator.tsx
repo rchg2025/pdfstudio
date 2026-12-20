@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import {
   BookOpen,
   FileText,
@@ -154,9 +154,23 @@ export default function SyllabusExamGenerator() {
     }
   };
 
+  const [searchParams] = useSearchParams();
+  const querySubjectId = searchParams.get('subjectId');
+  const autoLoadedSubjectRef = useRef<string | null>(null);
+
   useEffect(() => {
     loadSavedSubjects();
   }, [user]);
+
+  useEffect(() => {
+    if (querySubjectId && savedSubjects.length > 0 && autoLoadedSubjectRef.current !== querySubjectId) {
+      const target = savedSubjects.find(s => s.id === querySubjectId);
+      if (target) {
+        autoLoadedSubjectRef.current = querySubjectId;
+        handleLoadSubject(target);
+      }
+    }
+  }, [querySubjectId, savedSubjects]);
 
   // Lưu môn học hiện tại vào tài khoản
   const handleSaveCurrentSubject = async (customName?: string) => {

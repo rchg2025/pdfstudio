@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotification } from '../contexts/NotificationContext';
 import type { AttendanceSession, AttendanceRecord } from '../types/attendance';
@@ -26,6 +27,8 @@ import './AttendanceManager.css';
 export default function AttendanceManager() {
   const { token } = useAuth();
   const { showToast } = useNotification();
+  const [searchParams] = useSearchParams();
+  const querySessionId = searchParams.get('sessionId');
 
   const [sessions, setSessions] = useState<AttendanceSession[]>([]);
   const [loading, setLoading] = useState(true);
@@ -73,7 +76,8 @@ export default function AttendanceManager() {
         const data = await res.json();
         setSessions(data.sessions || []);
         if (data.sessions?.length > 0 && !activeSession) {
-          fetchSessionDetails(data.sessions[0].id);
+          const target = querySessionId && data.sessions.find((s: any) => s.id === querySessionId);
+          fetchSessionDetails(target ? target.id : data.sessions[0].id);
         }
       }
     } catch (e) {

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useNotification } from '../contexts/NotificationContext';
 import type { LeaderboardGroup, StudentScore, Badge } from '../types/leaderboard';
@@ -24,6 +25,8 @@ import './LeaderboardManager.css';
 export default function LeaderboardManager() {
   const { user, token } = useAuth();
   const { showToast } = useNotification();
+  const [searchParams] = useSearchParams();
+  const queryGroupId = searchParams.get('groupId');
 
   const [groups, setGroups] = useState<LeaderboardGroup[]>([]);
   const [loading, setLoading] = useState(true);
@@ -69,7 +72,8 @@ export default function LeaderboardManager() {
         const data = await res.json();
         setGroups(data.groups || []);
         if (data.groups?.length > 0 && !activeGroup) {
-          fetchGroupDetails(data.groups[0].id);
+          const target = queryGroupId && data.groups.find((g: any) => g.id === queryGroupId);
+          fetchGroupDetails(target ? target.id : data.groups[0].id);
         }
       }
     } catch (e) {

@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { 
   FileText, Upload, Sparkles, Send, Bot, User, 
   BookOpen, Key, Check, Copy, CheckCircle2, AlertCircle, Lightbulb
@@ -347,10 +348,35 @@ export default function ChatWithPdf() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const [searchParams] = useSearchParams();
+  const querySessionId = searchParams.get('sessionId');
+
   // Tự cuộn xuống đáy khi có tin nhắn mới
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isAsking]);
+
+  // Tự động nạp phiên chat cũ nếu có ?sessionId= trên URL
+  useEffect(() => {
+    if (!querySessionId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/pdf-chat?action=get-session&sessionId=${encodeURIComponent(querySessionId)}`);
+        const data = await res.json();
+        if (!cancelled && res.ok && data.success && data.session) {
+          setSessionId(data.session.id);
+          setFileName(data.session.fileName || 'Tài liệu PDF');
+          setPageCount(data.session.pageCount || 0);
+          setExtractedText(data.session.extractedText || '');
+          setMessages(Array.isArray(data.session.messages) ? data.session.messages : []);
+        }
+      } catch (err) {
+        console.error('Lỗi tải phiên chat PDF:', err);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [querySessionId]);
 
   // Xử lý nạp file PDF và trích xuất text từng trang bằng pdfjs-dist
   const handleFileUpload = async (uploadedFile: File) => {

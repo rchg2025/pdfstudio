@@ -279,6 +279,17 @@ export default function Dashboard() {
   const paginatedAppRecords = filteredAppRecords.slice((appPage - 1) * appItemsPerPage, appPage * appItemsPerPage);
   const totalAppPages = Math.ceil(filteredAppRecords.length / appItemsPerPage);
 
+  const getMyAppItemUrl = (appKey: MyAppKey, item: any) => {
+    switch (appKey) {
+      case 'quizzes': return `/quan-ly-thi-trac-nghiem?quizId=${encodeURIComponent(item.id)}`;
+      case 'syllabuses': return `/soan-de-thi-ai?subjectId=${encodeURIComponent(item.id)}`;
+      case 'attendance': return `/quan-ly-diem-danh?sessionId=${encodeURIComponent(item.id)}`;
+      case 'leaderboards': return `/bang-vinh-danh?groupId=${encodeURIComponent(item.id)}`;
+      case 'battles': return `/dau-truong-live/${encodeURIComponent(item.id)}`;
+      case 'pdfchats': return `/hoi-dap-pdf-ai?sessionId=${encodeURIComponent(item.id)}`;
+    }
+  };
+
   return (
     <div className="animate-fade-in" style={{ width: '100%' }}>
       {/* Mobile Drawer Backdrop */}
@@ -704,12 +715,24 @@ export default function Dashboard() {
                         <tbody>
                           {paginatedAppRecords.map((item: any) => {
                             const displayTitle = item.title || item.name || item.fileName || item.id;
+                            const targetUrl = getMyAppItemUrl(appKey, item);
                             return (
                               <tr key={item.id} style={{ borderBottom: '1px solid var(--border)' }}>
                                 <td style={{ padding: '0.75rem', fontWeight: 600, color: 'var(--text-primary)', maxWidth: '300px' }}>
-                                  <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={displayTitle}>
+                                  <Link
+                                    to={targetUrl}
+                                    style={{
+                                      display: 'block',
+                                      overflow: 'hidden',
+                                      textOverflow: 'ellipsis',
+                                      whiteSpace: 'nowrap',
+                                      color: '#1a73e8',
+                                      textDecoration: 'none'
+                                    }}
+                                    title={`Mở "${displayTitle}"`}
+                                  >
                                     {displayTitle}
-                                  </div>
+                                  </Link>
                                   {(item.code || item.pinCode) && (
                                     <span style={{ display: 'inline-block', marginTop: '0.2rem', fontSize: '0.72rem', fontFamily: 'monospace', padding: '0.1rem 0.45rem', borderRadius: '4px', background: 'rgba(26,115,232,0.1)', color: '#1a73e8', fontWeight: 700 }}>
                                       Mã: {item.code || item.pinCode}
@@ -759,6 +782,24 @@ export default function Dashboard() {
 
                                 <td style={{ padding: '0.75rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
                                   <div style={{ display: 'inline-flex', gap: '0.45rem', alignItems: 'center' }}>
+                                    <Link
+                                      to={targetUrl}
+                                      style={{
+                                        padding: '0.35rem 0.65rem',
+                                        borderRadius: '0.4rem',
+                                        background: '#e8f0fe',
+                                        color: '#1967d2',
+                                        textDecoration: 'none',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.25rem',
+                                        fontSize: '0.75rem',
+                                        fontWeight: 600
+                                      }}
+                                      title="Mở đúng nội dung này"
+                                    >
+                                      <ExternalLink size={13} /> Mở
+                                    </Link>
                                     {meta.hasToggleOpen && (
                                       <button
                                         type="button"
