@@ -5,13 +5,13 @@ import {
   PlusCircle, Trash2, ExternalLink, Image as ImageIcon, Crown,
   LayoutDashboard, FileQuestion, BookOpen, QrCode, Trophy, Swords,
   MessageSquareText, User as UserIcon, Menu, PanelLeftClose, PanelLeftOpen,
-  X, RefreshCw, Lock, Unlock, ChevronLeft, ChevronRight, Sparkles
+  X, RefreshCw, Lock, Unlock, ChevronLeft, ChevronRight, Sparkles, Link2
 } from 'lucide-react';
 import { useNotification } from '../contexts/NotificationContext';
 import SubscriptionModal from '../components/SubscriptionModal';
 import './Admin.css';
 
-const MY_APP_KEYS = ['quizzes', 'syllabuses', 'attendance', 'leaderboards', 'battles', 'pdfchats'] as const;
+const MY_APP_KEYS = ['quizzes', 'syllabuses', 'attendance', 'leaderboards', 'battles', 'pdfchats', 'urls'] as const;
 type MyAppKey = typeof MY_APP_KEYS[number];
 
 const MY_APP_META: Record<MyAppKey, {
@@ -62,6 +62,13 @@ const MY_APP_META: Record<MyAppKey, {
     appRoute: '/hoi-dap-pdf-ai',
     appLabel: 'Mở Hỏi đáp PDF AI',
     hasToggleOpen: false,
+  },
+  urls: {
+    title: 'Link Rút Gọn (QR) Của Tôi',
+    subtitle: 'Quản lý các liên kết rút gọn bạn đã tạo khi đăng nhập',
+    appRoute: '/qr-link',
+    appLabel: 'Tạo Link Mới',
+    hasToggleOpen: true,
   }
 };
 
@@ -166,11 +173,12 @@ export default function Dashboard() {
       const res = await fetch('/api/utils/my-apps', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-        body: JSON.stringify({ app: appKey, id: item.id, isOpen: !item.isOpen })
+        body: JSON.stringify({ app: appKey, id: String(item.id), isOpen: !(item.isOpen ?? item.is_active !== false) })
       });
       if (res.ok) {
-        showToast(`Đã ${!item.isOpen ? 'mở khóa' : 'tạm đóng'} thành công`, 'success');
-        setAppRecords(prev => prev.map(r => r.id === item.id ? { ...r, isOpen: !item.isOpen } : r));
+        const nextState = !(item.isOpen ?? item.is_active !== false);
+        showToast(`Đã ${nextState ? 'kích hoạt' : 'tạm ngưng'} thành công`, 'success');
+        setAppRecords(prev => prev.map(r => r.id === item.id ? { ...r, isOpen: nextState, is_active: nextState } : r));
       } else {
         showToast('Không thể cập nhật trạng thái', 'error');
       }
@@ -260,6 +268,7 @@ export default function Dashboard() {
         { id: 'leaderboards', label: 'Bảng Vinh Danh', icon: Trophy, badge: overviewStats?.leaderboardsCount ?? null },
         { id: 'battles', label: 'Đấu Trường Live', icon: Swords, badge: overviewStats?.battlesCount ?? null },
         { id: 'pdfchats', label: 'Hỏi Đáp PDF AI', icon: MessageSquareText, badge: overviewStats?.pdfChatsCount ?? null },
+        { id: 'urls', label: 'Link Rút Gọn (QR)', icon: Link2, badge: overviewStats?.urlsCount ?? null },
       ]
     }
   ];
@@ -271,7 +280,8 @@ export default function Dashboard() {
     if (!q) return true;
     const haystack = [
       item.title, item.name, item.fileName, item.subject, item.className,
-      item.schoolName, item.departmentName, item.code, item.pinCode
+      item.schoolName, item.departmentName, item.code, item.pinCode,
+      item.alias, item.original_url
     ].filter(Boolean).join(' ').toLowerCase();
     return haystack.includes(q);
   });
@@ -287,6 +297,7 @@ export default function Dashboard() {
       case 'leaderboards': return `/bang-vinh-danh?groupId=${encodeURIComponent(item.id)}`;
       case 'battles': return `/dau-truong-live/${encodeURIComponent(item.id)}`;
       case 'pdfchats': return `/hoi-dap-pdf-ai?sessionId=${encodeURIComponent(item.id)}`;
+      case 'urls': return `/${encodeURIComponent(item.alias)}`;
     }
   };
 
@@ -553,6 +564,7 @@ export default function Dashboard() {
                       { tab: 'leaderboards', label: 'Bảng Vinh Danh', value: overviewStats?.leaderboardsCount ?? 0, sub: `${overviewStats?.studentsCount ?? 0} học viên tích điểm`, icon: Trophy, bg: '#ffedd5', color: '#ea580c' },
                       { tab: 'battles', label: 'Đấu Trường Live', value: overviewStats?.battlesCount ?? 0, sub: 'Phòng thi đấu trực tiếp', icon: Swords, bg: '#fee2e2', color: '#dc2626' },
                       { tab: 'pdfchats', label: 'Hỏi Đáp PDF AI', value: overviewStats?.pdfChatsCount ?? 0, sub: 'Phiên phân tích tài liệu', icon: MessageSquareText, bg: '#f3e8ff', color: '#9333ea' },
+                      { tab: 'urls', label: 'Link Rút Gọn (QR)', value: overviewStats?.urlsCount ?? 0, sub: 'Liên kết ngắn & mã QR', icon: Link2, bg: '#f1f5f9', color: '#475569' },
                     ].map(card => {
                       const IconComp = card.icon;
                       return (
@@ -714,8 +726,10 @@ export default function Dashboard() {
                         </thead>
                         <tbody>
                           {paginatedAppRecords.map((item: any) => {
-                            const displayTitle = item.title || item.name || item.fileName || item.id;
+                            const displayTitle = item.title || item.name || item.fileName || (item.alias ? `/${item.alias}` : item.id);
                             const targetUrl = getMyAppItemUrl(appKey, item);
+                            const rowIsOpen = appKey === 'urls' ? item.is_active !== false : item.isOpen;
+                            const rowDate = item.createdAt || item.created_at;
                             return (
                               <tr key={item.id} style={{ borderBottom: '1px solid var(--border)' }}>
                                 <td style={{ padding: '0.75rem', fontWeight: 600, color: 'var(--text-primary)', maxWidth: '300px' }}>
@@ -759,6 +773,9 @@ export default function Dashboard() {
                                   {appKey === 'pdfchats' && (
                                     <span>{item.pageCount} trang • {(Number(item.fileSize || 0) / 1024).toFixed(0)} KB • <strong>{item.messageCount}</strong> tin nhắn</span>
                                   )}
+                                  {appKey === 'urls' && (
+                                    <span>{item.original_url} • <strong>{item.clicks || 0}</strong> lượt click {item.expires_at ? `• Hết hạn: ${new Date(item.expires_at).toLocaleDateString('vi-VN')}` : ''}</span>
+                                  )}
                                 </td>
 
                                 {meta.hasToggleOpen && (
@@ -768,38 +785,60 @@ export default function Dashboard() {
                                       borderRadius: '999px',
                                       fontSize: '0.72rem',
                                       fontWeight: 700,
-                                      background: item.isOpen ? '#dcfce7' : '#fee2e2',
-                                      color: item.isOpen ? '#15803d' : '#b91c1c'
+                                      background: rowIsOpen ? '#dcfce7' : '#fee2e2',
+                                      color: rowIsOpen ? '#15803d' : '#b91c1c'
                                     }}>
-                                      {item.isOpen ? 'Đang mở' : 'Đã đóng'}
+                                      {rowIsOpen ? 'Đang mở' : 'Đã đóng'}
                                     </span>
                                   </td>
                                 )}
 
                                 <td style={{ padding: '0.75rem', color: 'var(--text-secondary)', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
-                                  {item.createdAt ? new Date(item.createdAt).toLocaleDateString('vi-VN') : '--'}
+                                  {rowDate ? new Date(rowDate).toLocaleDateString('vi-VN') : '--'}
                                 </td>
 
                                 <td style={{ padding: '0.75rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
                                   <div style={{ display: 'inline-flex', gap: '0.45rem', alignItems: 'center' }}>
-                                    <Link
-                                      to={targetUrl}
-                                      style={{
-                                        padding: '0.35rem 0.65rem',
-                                        borderRadius: '0.4rem',
-                                        background: '#e8f0fe',
-                                        color: '#1967d2',
-                                        textDecoration: 'none',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '0.25rem',
-                                        fontSize: '0.75rem',
-                                        fontWeight: 600
-                                      }}
-                                      title="Mở đúng nội dung này"
-                                    >
-                                      <ExternalLink size={13} /> Mở
-                                    </Link>
+                                    {appKey === 'urls' ? (
+                                      <a
+                                        href={targetUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        style={{
+                                          padding: '0.35rem 0.65rem',
+                                          borderRadius: '0.4rem',
+                                          background: '#e8f0fe',
+                                          color: '#1967d2',
+                                          textDecoration: 'none',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '0.25rem',
+                                          fontSize: '0.75rem',
+                                          fontWeight: 600
+                                        }}
+                                      >
+                                        <ExternalLink size={13} /> Mở
+                                      </a>
+                                    ) : (
+                                      <Link
+                                        to={targetUrl}
+                                        style={{
+                                          padding: '0.35rem 0.65rem',
+                                          borderRadius: '0.4rem',
+                                          background: '#e8f0fe',
+                                          color: '#1967d2',
+                                          textDecoration: 'none',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '0.25rem',
+                                          fontSize: '0.75rem',
+                                          fontWeight: 600
+                                        }}
+                                        title="Mở đúng nội dung này"
+                                      >
+                                        <ExternalLink size={13} /> Mở
+                                      </Link>
+                                    )}
                                     {meta.hasToggleOpen && (
                                       <button
                                         type="button"
@@ -817,8 +856,8 @@ export default function Dashboard() {
                                           fontSize: '0.75rem'
                                         }}
                                       >
-                                        {item.isOpen ? <Lock size={13} /> : <Unlock size={13} />}
-                                        {item.isOpen ? 'Đóng' : 'Mở'}
+                                        {rowIsOpen ? <Lock size={13} /> : <Unlock size={13} />}
+                                        {rowIsOpen ? 'Đóng' : 'Mở'}
                                       </button>
                                     )}
                                     <button

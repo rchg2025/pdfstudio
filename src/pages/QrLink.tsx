@@ -1,47 +1,49 @@
 import React, { useState } from 'react';
-import { Link2, Copy, Download, Check, AlertCircle, Loader2, ArrowRight, Palette, Maximize } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import {
+  Link2, Copy, Download, Check, AlertCircle, Loader2, ArrowRight,
+  Palette, Maximize, Calendar, Lock, Eye, EyeOff, ChevronDown, ChevronUp,
+  QrCode, ExternalLink, FolderKanban
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 import './QrLink.css';
 
 export default function QrLink() {
+  const { user, token } = useAuth();
+
   const [originalUrl, setOriginalUrl] = useState('');
   const [shortenedUrl, setShortenedUrl] = useState('');
+  const [createdMeta, setCreatedMeta] = useState<{ expiresAt?: string; hasPassword?: boolean } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [isCopied, setIsCopied] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
 
-  // Thêm state cho đuôi link tùy chỉnh, thời hạn và mật khẩu
+  // Đuôi link, thời hạn & mật khẩu
   const [customAlias, setCustomAlias] = useState('');
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [expiresAt, setExpiresAt] = useState('');
   const [linkPassword, setLinkPassword] = useState('');
+  const [showPwd, setShowPwd] = useState(false);
 
-  // Thêm state cho màu sắc và khoảng trắng QR
+  // Tùy chỉnh QR
   const [qrColor, setQrColor] = useState('#000000');
   const [qrMargin, setQrMargin] = useState(2);
 
-  // Xử lý tự động chuẩn hóa đuôi link khi người dùng nhập
   const handleAliasChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let val = e.target.value;
-    
-    // 1. Chuyển tiếng Việt có dấu thành không dấu
     val = val.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     val = val.replace(/đ/g, 'd').replace(/Đ/g, 'D');
-    
-    // 2. Thay thế khoảng trắng và dấu gạch ngang bằng dấu gạch dưới (vì is.gd CHỈ hỗ trợ dấu gạch dưới _)
     val = val.replace(/[\s-]/g, '_');
-    
-    // 3. Xóa các ký tự đặc biệt không hợp lệ cho URL (chỉ giữ lại chữ cái, số và dấu gạch dưới)
     val = val.replace(/[^a-zA-Z0-9_]/g, '');
-    
-    // 4. Chuyển thành chữ thường để đường link trông đẹp và chuẩn hơn
     setCustomAlias(val.toLowerCase());
   };
 
-  // Xử lý rút gọn link
   const handleShorten = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setShortenedUrl('');
+    setCreatedMeta(null);
     setIsCopied(false);
 
     let urlToProcess = originalUrl.trim();
@@ -50,27 +52,25 @@ export default function QrLink() {
       return;
     }
 
-    // Tự động thêm https:// nếu người dùng quên
     if (!urlToProcess.startsWith('http://') && !urlToProcess.startsWith('https://')) {
       urlToProcess = 'https://' + urlToProcess;
     }
 
-    // Kiểm tra tính hợp lệ của URL cơ bản
     try {
       new URL(urlToProcess);
-    } catch (_) {
+    } catch {
       setError('Đường liên kết không hợp lệ. Vui lòng kiểm tra lại.');
       return;
     }
 
     setIsLoading(true);
-
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
       const response = await fetch('/api/utils/shorten', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers,
         body: JSON.stringify({
           originalUrl: urlToProcess,
           customAlias: customAlias.trim(),
@@ -78,11 +78,14 @@ export default function QrLink() {
           password: linkPassword.trim() || undefined
         })
       });
-      
-      const data = await response.json();
 
+      const data = await response.json();
       if (response.ok && data.success) {
         setShortenedUrl(`${window.location.origin}/${data.alias}`);
+        setCreatedMeta({
+          expiresAt: expiresAt || undefined,
+          hasPassword: Boolean(linkPassword.trim())
+        });
       } else {
         setError(data.error || 'Lỗi khi tạo link rút gọn. Vui lòng thử lại.');
       }
@@ -94,121 +97,181 @@ export default function QrLink() {
     }
   };
 
-  // Xử lý sao chép link
   const handleCopy = () => {
-    if (shortenedUrl) {
-      const textArea = document.createElement("textarea");
-      textArea.value = shortenedUrl;
-      document.body.appendChild(textArea);
-      textArea.focus();
-      textArea.select();
-      try {
-        document.execCommand('copy');
-        setIsCopied(true);
-        setTimeout(() => setIsCopied(false), 2000);
-      } catch (err) {
-        console.error('Không thể sao chép', err);
-      }
-      document.body.removeChild(textArea);
-    }
+    if (!shortenedUrl) return;
+    navigator.clipboard.writeText(shortenedUrl).catch(() => {});
+    setIsCopied(true);
+    setTimeout(() => setIsCopied(false), 2000);
   };
 
-  // Xử lý tải mã QR
-  const handleDownloadQR = async () => {
+  const handleDownloadQr = async () => {
     if (!shortenedUrl) return;
-    
     setIsDownloading(true);
     try {
-      // Sử dụng QuickChart API để lấy ảnh QR kèm theo màu và khoảng trắng tùy chỉnh
       const qrImageUrl = `https://quickchart.io/qr?text=${encodeURIComponent(shortenedUrl)}&size=500&margin=${qrMargin}&dark=${qrColor.replace('#', '')}&light=ffffff`;
       const response = await fetch(qrImageUrl);
       const blob = await response.blob();
-      
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `qrcode-${Math.random().toString(36).substring(2, 8)}.png`;
+      link.download = `qr-${shortenedUrl.split('/').pop() || 'code'}.png`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       window.URL.revokeObjectURL(url);
     } catch (err) {
-      console.error("Lỗi khi tải mã QR:", err);
-      alert("Đã có lỗi xảy ra khi tải mã QR xuống.");
+      console.error('Lỗi tải mã QR:', err);
+      setError('Không thể tải xuống mã QR. Vui lòng thử lại.');
     } finally {
       setIsDownloading(false);
     }
   };
 
+  const qrPreviewSrc = shortenedUrl
+    ? `https://quickchart.io/qr?text=${encodeURIComponent(shortenedUrl)}&size=240&margin=${qrMargin}&dark=${qrColor.replace('#', '')}&light=ffffff`
+    : '';
+
   return (
-    <div className="qr-link-container">
+    <div className="qr-link-page">
       <div className="qr-link-header">
-        <h1 className="text-gradient" style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>Rút Gọn Link & Tạo QR</h1>
-        <p className="text-secondary" style={{ maxWidth: '600px', margin: '0 auto' }}>
-          Biến các đường liên kết dài, phức tạp thành link ngắn gọn và mã QR dễ dàng chia sẻ.
-        </p>
+        <div className="qr-header-title-wrap">
+          <div className="qr-header-badge">
+            <Link2 size={24} />
+          </div>
+          <div>
+            <h1 style={{ fontSize: '1.5rem', fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>
+              Rút Gọn Link & Tạo Mã QR
+            </h1>
+            <p style={{ margin: '0.2rem 0 0', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+              Tạo liên kết ngắn gọn có bảo mật mật khẩu, đặt thời hạn hiệu lực và tải mã QR sắc nét.
+            </p>
+          </div>
+        </div>
+
+        {user && (
+          <Link
+            to="/dashboard"
+            className="btn"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              padding: '0.55rem 1rem',
+              borderRadius: '999px',
+              background: '#e8f0fe',
+              color: '#1967d2',
+              fontWeight: 600,
+              fontSize: '0.85rem',
+              textDecoration: 'none'
+            }}
+          >
+            <FolderKanban size={16} /> Quản lý link đã tạo
+          </Link>
+        )}
       </div>
 
-      <div className="qr-card-wrapper">
-        <div className="glass-card">
-          <form onSubmit={handleShorten} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div className="input-group">
-              <div className="input-icon-left">
-                <Link2 size={20} />
-              </div>
+      <div className="qr-link-grid">
+        {/* Cột trái: Nhập liệu & Kết quả Link */}
+        <div className="qr-panel">
+          <form onSubmit={handleShorten}>
+            <div className="qr-field-label">
+              <span>Liên kết gốc cần rút gọn</span>
+              {originalUrl && (
+                <button
+                  type="button"
+                  onClick={() => setOriginalUrl('')}
+                  style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '0.78rem', cursor: 'pointer' }}
+                >
+                  Xóa
+                </button>
+              )}
+            </div>
+            <div className="qr-input-box">
+              <span className="qr-input-icon"><Link2 size={18} /></span>
               <input
                 type="text"
                 value={originalUrl}
                 onChange={(e) => setOriginalUrl(e.target.value)}
-                placeholder="Dán liên kết dài của bạn vào đây..."
-                className="qr-input"
+                placeholder="https://example.com/duong-dan-rat-dai..."
+                className="qr-clean-input"
               />
             </div>
 
-            <div className="input-group-flex">
-              <div className="input-prefix-flex">
-                {typeof window !== 'undefined' ? window.location.hostname + '/' : 'pdfstudio.com/'}
-              </div>
+            <div className="qr-field-label">
+              <span>Đuôi link tùy chỉnh (Không bắt buộc)</span>
+            </div>
+            <div className="qr-input-box">
+              <span className="qr-domain-prefix">
+                {typeof window !== 'undefined' ? `${window.location.hostname}/` : 'tienich.ite.id.vn/'}
+              </span>
               <input
                 type="text"
                 value={customAlias}
                 onChange={handleAliasChange}
-                placeholder="Tùy chỉnh đuôi link (Ví dụ: ten_cua_ban)"
-                className="qr-input-flex"
+                placeholder="vi_du_su_kien_2026"
+                className="qr-clean-input"
               />
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', marginBottom: '1rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
-                  Ngày hết hiệu lực (Tùy chọn)
-                </label>
-                <input
-                  type="date"
-                  value={expiresAt}
-                  min={new Date().toISOString().split('T')[0]}
-                  onChange={(e) => setExpiresAt(e.target.value)}
-                  className="qr-input"
-                  style={{ padding: '0.65rem 0.9rem', fontSize: '0.9rem' }}
-                />
+            <button
+              type="button"
+              className="qr-advanced-toggle"
+              onClick={() => setShowAdvanced(!showAdvanced)}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                <Lock size={15} />
+                Tùy chọn thời hạn hiệu lực & Mật khẩu bảo vệ
+                {(expiresAt || linkPassword) && (
+                  <span style={{ fontSize: '0.72rem', background: '#e8f0fe', color: '#1a73e8', padding: '0.1rem 0.45rem', borderRadius: '999px' }}>
+                    Đang bật
+                  </span>
+                )}
+              </span>
+              {showAdvanced ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            </button>
+
+            {showAdvanced && (
+              <div className="qr-advanced-box animate-fade-in">
+                <div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                    <Calendar size={14} /> Ngày hết hiệu lực
+                  </label>
+                  <input
+                    type="date"
+                    value={expiresAt}
+                    min={new Date().toISOString().split('T')[0]}
+                    onChange={(e) => setExpiresAt(e.target.value)}
+                    className="qr-sub-input"
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                    <Lock size={14} /> Mật khẩu bảo vệ link
+                  </label>
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                    <input
+                      type={showPwd ? 'text' : 'password'}
+                      value={linkPassword}
+                      onChange={(e) => setLinkPassword(e.target.value)}
+                      placeholder="Để trống nếu công khai..."
+                      className="qr-sub-input"
+                      style={{ paddingRight: '2.2rem' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwd(!showPwd)}
+                      style={{ position: 'absolute', right: '0.55rem', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex' }}
+                      title={showPwd ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    >
+                      {showPwd ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
-                  Mật khẩu bảo vệ link (Tùy chọn)
-                </label>
-                <input
-                  type="text"
-                  value={linkPassword}
-                  onChange={(e) => setLinkPassword(e.target.value)}
-                  placeholder="Để trống nếu công khai..."
-                  className="qr-input"
-                  style={{ padding: '0.65rem 0.9rem', fontSize: '0.9rem' }}
-                />
-              </div>
-            </div>
-            
+            )}
+
             {error && (
-              <div className="error-message">
+              <div className="qr-error-banner">
                 <AlertCircle size={18} />
                 <span>{error}</span>
               </div>
@@ -218,97 +281,150 @@ export default function QrLink() {
               type="submit"
               disabled={isLoading || !originalUrl.trim()}
               className="btn btn-primary"
-              style={{ width: '100%', padding: '1rem', fontSize: '1.1rem' }}
+              style={{ width: '100%', padding: '0.9rem', fontSize: '1rem', fontWeight: 700, borderRadius: '14px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
             >
               {isLoading ? (
                 <>
-                  <Loader2 className="animate-spin" size={20} />
-                  Đang xử lý...
+                  <Loader2 className="animate-spin" size={19} /> Đang tạo liên kết...
                 </>
               ) : (
                 <>
-                  Rút Gọn Ngay
-                  <ArrowRight size={20} />
+                  Rút Gọn & Tạo Mã QR <ArrowRight size={19} />
                 </>
               )}
             </button>
           </form>
 
           {shortenedUrl && (
-            <div className="result-section animate-fade-in">
-              {/* Result Text & Copy */}
-              <div className="result-link-box">
-                <h3 style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Link đã rút gọn</h3>
-                <div className="link-display">
-                  <input readOnly value={shortenedUrl} />
-                  <button
-                    onClick={handleCopy}
-                    className={`copy-btn ${isCopied ? 'copied' : ''}`}
-                    title="Sao chép"
-                  >
-                    {isCopied ? <Check size={20} /> : <Copy size={20} />}
-                  </button>
+            <div className="qr-result-card animate-fade-in">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#1e40af', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  ✓ Liên kết đã sẵn sàng
+                </span>
+                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.72rem', fontWeight: 600, padding: '0.15rem 0.5rem', borderRadius: '999px', background: '#ffffff', color: '#1e3a8a', border: '1px solid #bfdbfe' }}>
+                    {createdMeta?.expiresAt ? `Hết hạn: ${new Date(createdMeta.expiresAt).toLocaleDateString('vi-VN')}` : 'Hiệu lực vĩnh viễn'}
+                  </span>
+                  {createdMeta?.hasPassword && (
+                    <span style={{ fontSize: '0.72rem', fontWeight: 600, padding: '0.15rem 0.5rem', borderRadius: '999px', background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a' }}>
+                      🔐 Có mật khẩu
+                    </span>
+                  )}
                 </div>
-                <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                  Bạn có thể sử dụng đường link ngắn này để chia sẻ bất cứ đâu.
-                </p>
               </div>
 
-              {/* QR Code */}
-              <div className="result-qr-box">
-                <h3 style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Mã QR</h3>
-                
-                <div className="qr-image-container">
-                  <img 
-                    src={`https://quickchart.io/qr?text=${encodeURIComponent(shortenedUrl)}&size=200&margin=${qrMargin}&dark=${qrColor.replace('#', '')}&light=ffffff`} 
-                    alt="QR Code" 
-                  />
-                </div>
-
-                <div className="qr-customization">
-                  <div className="qr-custom-row">
-                    <label>
-                      <Palette size={16} /> Màu sắc
-                    </label>
-                    <input 
-                      type="color" 
-                      value={qrColor} 
-                      onChange={(e) => setQrColor(e.target.value)}
-                      className="color-picker"
-                      title="Chọn màu mã QR"
-                    />
-                  </div>
-                  <div className="qr-custom-row">
-                    <label>
-                      <Maximize size={16} /> Viền trắng
-                    </label>
-                    <input 
-                      type="range" 
-                      min="0" max="10" 
-                      value={qrMargin} 
-                      onChange={(e) => setQrMargin(Number(e.target.value))}
-                      className="margin-slider"
-                      title="Chỉnh độ rộng viền trắng"
-                    />
-                  </div>
-                </div>
-
-                <button 
-                  onClick={handleDownloadQR}
-                  disabled={isDownloading}
-                  className="btn btn-secondary"
-                  style={{ width: '100%' }}
+              <div className="qr-result-link-row">
+                <input readOnly value={shortenedUrl} onClick={(e) => (e.target as HTMLInputElement).select()} />
+                <a
+                  href={shortenedUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: '#64748b', display: 'inline-flex', padding: '0.35rem' }}
+                  title="Mở thử liên kết"
                 >
-                  {isDownloading ? (
-                    <Loader2 className="animate-spin" size={18} />
-                  ) : (
-                    <Download size={18} />
-                  )}
-                  Tải ảnh QR
+                  <ExternalLink size={16} />
+                </a>
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className={`qr-copy-btn ${isCopied ? 'copied' : ''}`}
+                >
+                  {isCopied ? <><Check size={15} /> Đã chép</> : <><Copy size={15} /> Sao chép</>}
                 </button>
               </div>
             </div>
           )}
+        </div>
+
+        {/* Cột phải: Mã QR Code & Tùy chỉnh */}
+        <div className="qr-panel">
+          <div className="qr-preview-box">
+            <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <QrCode size={18} color="#1a73e8" /> Xem Trước Mã QR Code
+            </h3>
+
+            {shortenedUrl ? (
+              <div className="qr-code-frame">
+                <img src={qrPreviewSrc} alt="QR Code" />
+              </div>
+            ) : (
+              <div className="qr-placeholder-frame">
+                <QrCode size={42} strokeWidth={1.5} />
+                <span style={{ fontSize: '0.82rem', lineHeight: 1.4 }}>
+                  Mã QR độ phân giải cao sẽ xuất hiện ngay sau khi bạn bấm <strong>Rút Gọn</strong>
+                </span>
+              </div>
+            )}
+
+            <div className="qr-customization-box">
+              <div className="qr-custom-row">
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  <Palette size={15} /> Màu mã QR
+                </label>
+                <div className="qr-color-swatches">
+                  {['#000000', '#1a73e8', '#7c3aed', '#dc2626'].map(c => (
+                    <button
+                      key={c}
+                      type="button"
+                      className={`qr-swatch ${qrColor.toLowerCase() === c ? 'active' : ''}`}
+                      style={{ background: c }}
+                      onClick={() => setQrColor(c)}
+                      title={`Chọn màu ${c}`}
+                    />
+                  ))}
+                  <input
+                    type="color"
+                    value={qrColor}
+                    onChange={(e) => setQrColor(e.target.value)}
+                    style={{ width: '26px', height: '26px', border: 'none', padding: 0, background: 'transparent', cursor: 'pointer' }}
+                    title="Tùy chọn màu khác"
+                  />
+                </div>
+              </div>
+
+              <div className="qr-custom-row">
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  <Maximize size={15} /> Viền trắng ({qrMargin})
+                </label>
+                <input
+                  type="range"
+                  min="0"
+                  max="5"
+                  value={qrMargin}
+                  onChange={(e) => setQrMargin(Number(e.target.value))}
+                  style={{ width: '110px', accentColor: '#1a73e8' }}
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleDownloadQr}
+              disabled={!shortenedUrl || isDownloading}
+              className="btn btn-primary"
+              style={{
+                width: '100%',
+                padding: '0.8rem',
+                borderRadius: '12px',
+                fontWeight: 600,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.45rem',
+                opacity: shortenedUrl ? 1 : 0.55
+              }}
+            >
+              {isDownloading ? (
+                <>
+                  <Loader2 className="animate-spin" size={18} /> Đang tải ảnh QR...
+                </>
+              ) : (
+                <>
+                  <Download size={18} /> Tải Ảnh QR (PNG 500px)
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>

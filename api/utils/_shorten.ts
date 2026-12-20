@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { prisma } from '../_lib/prisma.js';
+import { getUserFromRequest } from '../_lib/auth.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
@@ -51,9 +52,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const cleanPassword = password && typeof password === 'string' && password.trim() ? password.trim() : null;
 
+    const currentUser = getUserFromRequest(req);
+
     // Insert new URL
     await prisma.urls.create({
       data: {
+        user_id: currentUser?.userId || null,
         original_url: originalUrl,
         alias: customAlias,
         expires_at: parsedExpiresAt,

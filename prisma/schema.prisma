@@ -10,6 +10,7 @@ datasource db {
 
 model urls {
   id           Int       @id @default(autoincrement())
+  user_id      String?   @db.VarChar(64)
   original_url String
   alias        String    @unique @db.VarChar(255)
   clicks       Int       @default(0)
@@ -17,6 +18,8 @@ model urls {
   expires_at   DateTime?
   password     String?   @db.VarChar(255)
   created_at   DateTime? @default(now()) @db.Timestamp(6)
+
+  @@index([user_id, created_at])
 }
 
 model User {

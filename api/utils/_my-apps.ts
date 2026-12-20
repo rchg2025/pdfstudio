@@ -16,7 +16,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         userAttendance,
         userLeaderboards,
         battlesCount,
-        pdfChatsCount
+        pdfChatsCount,
+        urlsCount
       ] = await Promise.all([
         prisma.frame.count({ where: { userId } }),
         prisma.quizPackage.findMany({ where: { userId }, select: { id: true } }),
@@ -30,7 +31,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           select: { _count: { select: { students: true } } }
         }),
         prisma.liveBattleRoom.count({ where: { userId } }),
-        prisma.pdfChatSession.count({ where: { userId } })
+        prisma.pdfChatSession.count({ where: { userId } }),
+        prisma.urls.count({ where: { user_id: userId } })
       ]);
 
       const quizIds = userQuizzes.map(q => q.id);
@@ -51,7 +53,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         leaderboardsCount: userLeaderboards.length,
         studentsCount,
         battlesCount,
-        pdfChatsCount
+        pdfChatsCount,
+        urlsCount
       });
     }
 
@@ -152,6 +155,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(200).json(rows);
       }
 
+      if (app === 'urls') {
+        const rows = await prisma.urls.findMany({
+          where: { user_id: userId },
+          orderBy: { created_at: 'desc' }
+        });
+        return res.status(200).json(rows);
+      }
+
       return res.status(400).json({ message: 'Ứng dụng không hợp lệ' });
     }
 
@@ -173,6 +184,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const existing = await prisma.attendanceSession.findUnique({ where: { id }, select: { userId: true } });
         if (!existing || existing.userId !== userId) return res.status(403).json({ message: 'Không có quyền thao tác' });
         const updated = await prisma.attendanceSession.update({ where: { id }, data: { isOpen } });
+        return res.status(200).json(updated);
+      }
+
+      if (app === 'urls') {
+        const numId = parseInt(id, 10);
+        const existing = await prisma.urls.findUnique({ where: { id: numId }, select: { user_id: true } });
+        if (!existing || existing.user_id !== userId) return res.status(403).json({ message: 'Không có quyền thao tác' });
+        const updated = await prisma.urls.update({ where: { id: numId }, data: { is_active: isOpen } });
         return res.status(200).json(updated);
       }
 
@@ -225,6 +244,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (!existing || existing.userId !== userId) return res.status(403).json({ message: 'Không có quyền xóa' });
         await prisma.pdfChatSession.delete({ where: { id } });
         return res.status(200).json({ message: 'Đã xóa phiên hỏi đáp PDF' });
+      }
+
+      if (app === 'urls') {
+        const numId = parseInt(id, 10);
+        const existing = await prisma.urls.findUnique({ where: { id: numId }, select: { user_id: true } });
+        if (!existing || existing.user_id !== userId) return res.status(403).json({ message: 'Không có quyền xóa' });
+        await prisma.urls.delete({ where: { id: numId } });
+        return res.status(200).json({ message: 'Đã xóa link rút gọn' });
       }
 
       return res.status(400).json({ message: 'Ứng dụng không hợp lệ' });

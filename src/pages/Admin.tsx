@@ -103,6 +103,7 @@ export default function Admin() {
   const [urlsPage, setUrlsPage] = useState(1);
   const [editingUrl, setEditingUrl] = useState<any>(null);
   const [urlSearchQuery, setUrlSearchQuery] = useState('');
+  const [urlUserFilter, setUrlUserFilter] = useState('all');
   const [visibleUrlPasswords, setVisibleUrlPasswords] = useState<Record<number, boolean>>({});
   
   // States cho Khung hình
@@ -178,7 +179,10 @@ export default function Admin() {
       fetchSettings();
       fetchDriveBackups();
     }
-    if (activeTab === 'urls') fetchUrls();
+    if (activeTab === 'urls') {
+      if (users.length === 0) fetchUsers();
+      fetchUrls();
+    }
 
     if (USER_APP_KEYS.includes(activeTab as UserAppKey)) {
       if (users.length === 0) fetchUsers();
@@ -875,10 +879,14 @@ export default function Admin() {
   const totalSalesAmount = validOrders.reduce((sum: number, o: any) => sum + (Number(o.amount) || 0), 0);
 
   const filteredUrls = urls.filter((u: any) => {
+    const matchUser = urlUserFilter === 'all' || (urlUserFilter === 'guest' ? !u.user_id : u.user_id === urlUserFilter);
     const query = urlSearchQuery.toLowerCase();
-    return !query || 
-      u.original_url?.toLowerCase().includes(query) || 
-      u.alias?.toLowerCase().includes(query);
+    const matchQuery = !query ||
+      u.original_url?.toLowerCase().includes(query) ||
+      u.alias?.toLowerCase().includes(query) ||
+      u.ownerName?.toLowerCase().includes(query) ||
+      u.ownerEmail?.toLowerCase().includes(query);
+    return matchUser && matchQuery;
   });
   
   const paginatedUrls = filteredUrls.slice((urlsPage - 1) * itemsPerPage, urlsPage * itemsPerPage);
@@ -2479,11 +2487,24 @@ export default function Admin() {
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', flex: 1 }}>
                   <input
                     type="text"
-                    placeholder="Tìm kiếm link..."
+                    placeholder="Tìm kiếm link, alias, tên/email người tạo..."
                     value={urlSearchQuery}
                     onChange={(e) => { setUrlSearchQuery(e.target.value); setUrlsPage(1); }}
-                    style={{ flex: 1, minWidth: '200px', padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+                    style={{ flex: 1, minWidth: '220px', padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
                   />
+                  <select
+                    value={urlUserFilter}
+                    onChange={(e) => { setUrlUserFilter(e.target.value); setUrlsPage(1); }}
+                    style={{ minWidth: '220px', padding: '0.75rem 1rem', borderRadius: '0.5rem', border: '1px solid var(--border)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+                  >
+                    <option value="all">Tất cả người tạo ({urls.length})</option>
+                    <option value="guest">Khách vãng lai (Chưa đăng nhập)</option>
+                    {users.map((u: any) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name ? `${u.name} (${u.email})` : u.email}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
@@ -2499,6 +2520,7 @@ export default function Admin() {
                         <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>ID</th>
                         <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>Link nguồn</th>
                         <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>Rút gọn (Alias)</th>
+                        <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>Người tạo</th>
                         <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>Ngày tạo</th>
                         <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>Hiệu lực</th>
                         <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>Mật khẩu</th>
@@ -2517,6 +2539,16 @@ export default function Admin() {
                           <td style={{ padding: '1rem' }}>{u.id}</td>
                           <td style={{ padding: '1rem', maxWidth: '280px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={u.original_url}>{u.original_url}</td>
                           <td style={{ padding: '1rem', fontWeight: 'bold' }}>{u.alias}</td>
+                          <td style={{ padding: '1rem', whiteSpace: 'nowrap' }}>
+                            {u.ownerEmail ? (
+                              <div>
+                                <div style={{ fontWeight: 600, fontSize: '0.82rem', color: 'var(--text-primary)' }}>{u.ownerName || 'Người dùng'}</div>
+                                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{u.ownerEmail}</div>
+                              </div>
+                            ) : (
+                              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Khách vãng lai</span>
+                            )}
+                          </td>
                           <td style={{ padding: '1rem', fontSize: '0.82rem' }}>{u.created_at ? new Date(u.created_at).toLocaleDateString('vi-VN') : '-'}</td>
                           <td style={{ padding: '1rem', whiteSpace: 'nowrap', fontSize: '0.82rem' }}>
                             {u.expires_at ? (

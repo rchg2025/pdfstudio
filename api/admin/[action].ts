@@ -195,10 +195,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           data: { is_active: false }
         });
 
-        const urls = await prisma.urls.findMany({
-          orderBy: { created_at: 'desc' }
+        const [urls, allUsers] = await Promise.all([
+          prisma.urls.findMany({
+            orderBy: { created_at: 'desc' }
+          }),
+          prisma.user.findMany({
+            select: { id: true, name: true, email: true }
+          })
+        ]);
+        const userMap = new Map(allUsers.map(u => [u.id, u]));
+        const enriched = urls.map(u => {
+          const owner = u.user_id ? userMap.get(u.user_id) : undefined;
+          return {
+            ...u,
+            ownerName: owner?.name || null,
+            ownerEmail: owner?.email || null
+          };
         });
-        return res.status(200).json(urls);
+        return res.status(200).json(enriched);
       }
       if (req.method === 'DELETE') {
         const { id } = req.query;
