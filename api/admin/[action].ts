@@ -185,6 +185,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // -------------------------------------------------------------
     if (action === 'urls') {
       if (req.method === 'GET') {
+        const now = new Date();
+        // Tự động chuyển các link đã quá hạn hiệu lực sang ngưng kích hoạt
+        await prisma.urls.updateMany({
+          where: {
+            is_active: true,
+            expires_at: { lt: now }
+          },
+          data: { is_active: false }
+        });
+
         const urls = await prisma.urls.findMany({
           orderBy: { created_at: 'desc' }
         });
@@ -197,12 +207,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(200).json({ message: 'URL deleted' });
       }
       if (req.method === 'PUT') {
-        const { id, original_url, alias, is_active } = req.body;
+        const { id, original_url, alias, is_active, expires_at, password } = req.body;
         if (!id) return res.status(400).json({ message: 'Invalid ID' });
         const updateData: any = {};
         if (typeof original_url === 'string') updateData.original_url = original_url;
         if (typeof alias === 'string') updateData.alias = alias;
         if (typeof is_active === 'boolean') updateData.is_active = is_active;
+
+        if (expires_at !== undefined) {
+          if (expires_at === null || expires_at === '') {
+            updateData.expires_at = null;
+          } else if (typeof expires_at === 'string') {
+            const dateStr = expires_at.trim().length === 10 ? `${expires_at.trim()}T23:59:59+07:00` : expires_at.trim();
+            const d = new Date(dateStr);
+            if (!isNaN(d.getTime())) updateData.expires_at = d;
+          }
+        }
+
+        if (password !== undefined) {
+          updateData.password = (typeof password === 'string' && password.trim()) ? password.trim() : null;
+        }
 
         const updated = await prisma.urls.update({
           where: { id: parseInt(id) },

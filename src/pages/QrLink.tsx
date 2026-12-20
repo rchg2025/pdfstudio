@@ -10,8 +10,10 @@ export default function QrLink() {
   const [isCopied, setIsCopied] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
 
-  // Thêm state cho đuôi link tùy chỉnh
+  // Thêm state cho đuôi link tùy chỉnh, thời hạn và mật khẩu
   const [customAlias, setCustomAlias] = useState('');
+  const [expiresAt, setExpiresAt] = useState('');
+  const [linkPassword, setLinkPassword] = useState('');
 
   // Thêm state cho màu sắc và khoảng trắng QR
   const [qrColor, setQrColor] = useState('#000000');
@@ -71,7 +73,9 @@ export default function QrLink() {
         },
         body: JSON.stringify({
           originalUrl: urlToProcess,
-          customAlias: customAlias.trim()
+          customAlias: customAlias.trim(),
+          expiresAt: expiresAt || undefined,
+          password: linkPassword.trim() || undefined
         })
       });
       
@@ -172,6 +176,35 @@ export default function QrLink() {
                 placeholder="Tùy chỉnh đuôi link (Ví dụ: ten_cua_ban)"
                 className="qr-input-flex"
               />
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', marginBottom: '1rem' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                  Ngày hết hiệu lực (Tùy chọn)
+                </label>
+                <input
+                  type="date"
+                  value={expiresAt}
+                  min={new Date().toISOString().split('T')[0]}
+                  onChange={(e) => setExpiresAt(e.target.value)}
+                  className="qr-input"
+                  style={{ padding: '0.65rem 0.9rem', fontSize: '0.9rem' }}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                  Mật khẩu bảo vệ link (Tùy chọn)
+                </label>
+                <input
+                  type="text"
+                  value={linkPassword}
+                  onChange={(e) => setLinkPassword(e.target.value)}
+                  placeholder="Để trống nếu công khai..."
+                  className="qr-input"
+                  style={{ padding: '0.65rem 0.9rem', fontSize: '0.9rem' }}
+                />
+              </div>
             </div>
             
             {error && (

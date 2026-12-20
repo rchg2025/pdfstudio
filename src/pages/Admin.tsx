@@ -103,6 +103,7 @@ export default function Admin() {
   const [urlsPage, setUrlsPage] = useState(1);
   const [editingUrl, setEditingUrl] = useState<any>(null);
   const [urlSearchQuery, setUrlSearchQuery] = useState('');
+  const [visibleUrlPasswords, setVisibleUrlPasswords] = useState<Record<number, boolean>>({});
   
   // States cho Khung hình
   const [frames, setFrames] = useState<any[]>([]);
@@ -412,6 +413,26 @@ export default function Admin() {
     } catch {
       showToast('Lỗi kết nối máy chủ', 'error');
     }
+  };
+
+  const clearUrlPassword = (u: any) => {
+    showConfirm(`Xóa mật khẩu bảo vệ của link /${u.alias}? Link sẽ chuyển thành truy cập công khai.`, async () => {
+      try {
+        const res = await fetch('/api/admin/urls', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+          body: JSON.stringify({ id: u.id, password: null })
+        });
+        if (res.ok) {
+          setUrls(prev => prev.map(item => item.id === u.id ? { ...item, password: null } : item));
+          showToast(`Đã xóa mật khẩu của link /${u.alias}`, 'success');
+        } else {
+          showToast('Xóa mật khẩu thất bại', 'error');
+        }
+      } catch {
+        showToast('Lỗi kết nối máy chủ', 'error');
+      }
+    });
   };
 
   const fetchFrames = async () => {
@@ -1136,6 +1157,35 @@ export default function Admin() {
               <div>
                 <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>Tên rút gọn (Alias)</label>
                 <input type="text" value={editingUrl.alias || ''} onChange={e => setEditingUrl({...editingUrl, alias: e.target.value})} style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }} required />
+              </div>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                  <label style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)' }}>Ngày hết hiệu lực (Để trống = Vĩnh viễn)</label>
+                  {editingUrl.expires_at && (
+                    <button type="button" onClick={() => setEditingUrl({...editingUrl, expires_at: null})} style={{ background: 'none', border: 'none', color: '#dc2626', fontSize: '0.75rem', cursor: 'pointer', fontWeight: 600 }}>Xóa hạn</button>
+                  )}
+                </div>
+                <input
+                  type="date"
+                  value={editingUrl.expires_at ? (typeof editingUrl.expires_at === 'string' ? editingUrl.expires_at.split('T')[0] : new Date(editingUrl.expires_at).toISOString().split('T')[0]) : ''}
+                  onChange={e => setEditingUrl({...editingUrl, expires_at: e.target.value || null})}
+                  style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+                />
+              </div>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                  <label style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)' }}>Mật khẩu bảo vệ (Để trống = Công khai)</label>
+                  {editingUrl.password && (
+                    <button type="button" onClick={() => setEditingUrl({...editingUrl, password: ''})} style={{ background: 'none', border: 'none', color: '#dc2626', fontSize: '0.75rem', cursor: 'pointer', fontWeight: 600 }}>Xóa mật khẩu</button>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  value={editingUrl.password || ''}
+                  onChange={e => setEditingUrl({...editingUrl, password: e.target.value})}
+                  placeholder="Nhập mật khẩu hoặc để trống..."
+                  style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid var(--border)', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+                />
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '1rem' }}>
                 <button type="button" onClick={() => setEditingUrl(null)} className="btn" style={{ background: 'transparent', color: 'var(--text-secondary)' }}>Hủy</button>
@@ -2450,6 +2500,8 @@ export default function Admin() {
                         <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>Link nguồn</th>
                         <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>Rút gọn (Alias)</th>
                         <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>Ngày tạo</th>
+                        <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>Hiệu lực</th>
+                        <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>Mật khẩu</th>
                         <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>Lượt click</th>
                         <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>Trạng thái</th>
                         <th style={{ padding: '1rem', borderBottom: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)', position: 'sticky', right: 0, background: 'var(--bg-secondary)', zIndex: 1, borderLeft: '1px solid var(--border)' }}>Hành động</th>
@@ -2457,13 +2509,52 @@ export default function Admin() {
                     </thead>
                     <tbody>
                       {paginatedUrls.map((u: any) => {
-                        const isActive = u.is_active !== false;
+                        const isExpiredUrl = u.expires_at ? new Date() > new Date(u.expires_at) : false;
+                        const isActive = u.is_active !== false && !isExpiredUrl;
+                        const isPwdVisible = !!visibleUrlPasswords[u.id];
                         return (
                         <tr key={u.id} style={{ borderBottom: '1px solid var(--border)', transition: 'background 0.2s', opacity: isActive ? 1 : 0.72 }}>
                           <td style={{ padding: '1rem' }}>{u.id}</td>
-                          <td style={{ padding: '1rem', maxWidth: '300px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={u.original_url}>{u.original_url}</td>
+                          <td style={{ padding: '1rem', maxWidth: '280px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={u.original_url}>{u.original_url}</td>
                           <td style={{ padding: '1rem', fontWeight: 'bold' }}>{u.alias}</td>
-                          <td style={{ padding: '1rem' }}>{u.created_at ? new Date(u.created_at).toLocaleString('vi-VN') : '-'}</td>
+                          <td style={{ padding: '1rem', fontSize: '0.82rem' }}>{u.created_at ? new Date(u.created_at).toLocaleDateString('vi-VN') : '-'}</td>
+                          <td style={{ padding: '1rem', whiteSpace: 'nowrap', fontSize: '0.82rem' }}>
+                            {u.expires_at ? (
+                              <span style={{ color: isExpiredUrl ? '#dc2626' : 'var(--text-primary)', fontWeight: isExpiredUrl ? 700 : 500 }}>
+                                {new Date(u.expires_at).toLocaleDateString('vi-VN')}
+                                {isExpiredUrl && ' (Hết hạn)'}
+                              </span>
+                            ) : (
+                              <span style={{ color: 'var(--text-muted)' }}>Vĩnh viễn</span>
+                            )}
+                          </td>
+                          <td style={{ padding: '1rem', whiteSpace: 'nowrap' }}>
+                            {u.password ? (
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem' }}>
+                                <span style={{ fontFamily: 'monospace', background: 'var(--bg-secondary)', padding: '0.2rem 0.45rem', borderRadius: '4px', border: '1px solid var(--border)' }}>
+                                  {isPwdVisible ? u.password : '••••••'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setVisibleUrlPasswords(p => ({ ...p, [u.id]: !p[u.id] }))}
+                                  style={{ background: 'none', border: 'none', color: '#2563eb', cursor: 'pointer', padding: '2px', display: 'inline-flex' }}
+                                  title={isPwdVisible ? 'Ẩn mật khẩu' : 'Xem mật khẩu'}
+                                >
+                                  <Eye size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => clearUrlPassword(u)}
+                                  style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 600 }}
+                                  title="Xóa mật khẩu"
+                                >
+                                  Xóa MK
+                                </button>
+                              </div>
+                            ) : (
+                              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Công khai</span>
+                            )}
+                          </td>
                           <td style={{ padding: '1rem', fontWeight: 600, color: 'var(--primary)' }}>{u.clicks || 0}</td>
                           <td style={{ padding: '1rem', whiteSpace: 'nowrap' }}>
                             <span style={{
@@ -2474,7 +2565,7 @@ export default function Admin() {
                               background: isActive ? '#dcfce7' : '#fee2e2',
                               color: isActive ? '#15803d' : '#b91c1c'
                             }}>
-                              {isActive ? 'Đang kích hoạt' : 'Ngưng kích hoạt'}
+                              {isActive ? 'Đang kích hoạt' : isExpiredUrl ? 'Hết hạn (Đã ngưng)' : 'Ngưng kích hoạt'}
                             </span>
                           </td>
                           <td style={{ padding: '1rem', position: 'sticky', right: 0, background: 'var(--bg-primary)', zIndex: 1, borderLeft: '1px solid var(--border)' }}>

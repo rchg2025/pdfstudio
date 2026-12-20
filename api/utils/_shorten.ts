@@ -6,7 +6,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const { originalUrl } = req.body;
+  const { originalUrl, expiresAt, password } = req.body;
   let { customAlias } = req.body;
 
   if (!originalUrl) {
@@ -42,11 +42,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(409).json({ error: 'Đuôi tùy chỉnh này đã tồn tại, vui lòng chọn tên khác.' });
     }
 
+    let parsedExpiresAt: Date | null = null;
+    if (expiresAt && typeof expiresAt === 'string' && expiresAt.trim()) {
+      const dateStr = expiresAt.trim().length === 10 ? `${expiresAt.trim()}T23:59:59+07:00` : expiresAt.trim();
+      const d = new Date(dateStr);
+      if (!isNaN(d.getTime())) parsedExpiresAt = d;
+    }
+
+    const cleanPassword = password && typeof password === 'string' && password.trim() ? password.trim() : null;
+
     // Insert new URL
     await prisma.urls.create({
       data: {
         original_url: originalUrl,
-        alias: customAlias
+        alias: customAlias,
+        expires_at: parsedExpiresAt,
+        password: cleanPassword
       }
     });
     

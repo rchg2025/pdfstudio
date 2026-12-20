@@ -28,6 +28,7 @@ import liveBattleHandler from './api/live-battle.js';
 import pdfChatHandler from './api/pdf-chat.js';
 import mediaDownloadHandler from './api/media-download.js';
 import { prisma } from './api/_lib/prisma.js';
+import { resolveShortlinkRedirect } from './api/_lib/shortlink.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -248,8 +249,8 @@ if (fs.existsSync(distPath)) {
     });
   });
 
-  // Short link alias wildcard or SPA fallback
-  app.get('/:alias', async (req, res, next) => {
+  // Short link alias wildcard or SPA fallback (GET & POST cho nhập mật khẩu)
+  app.all('/:alias', async (req, res, next) => {
     const alias = req.params.alias?.trim();
     // If it's a file request that wasn't found in static files, return 404
     if (!alias || alias.includes('.')) {
@@ -257,28 +258,8 @@ if (fs.existsSync(distPath)) {
     }
 
     try {
-      const record = await prisma.urls.findFirst({
-        where: {
-          alias: {
-            equals: alias,
-            mode: 'insensitive'
-          }
-        }
-      });
-
-      if (record && record.original_url) {
-        if (record.is_active === false) {
-          return res.status(410).send(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Liên kết tạm ngưng</title></head><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafc;color:#0f172a"><div style="text-align:center;padding:2rem;background:#fff;border-radius:16px;box-shadow:0 4px 20px rgba(0,0,0,0.06);max-width:420px"><h2 style="margin:0 0 0.75rem;color:#dc2626">Liên kết đã ngưng kích hoạt</h2><p style="margin:0 0 1.5rem;color:#475569;font-size:0.95rem">Liên kết rút gọn này hiện đang được quản trị viên tạm ngưng hoạt động.</p><a href="/" style="display:inline-block;padding:0.65rem 1.25rem;background:#1a73e8;color:#fff;text-decoration:none;border-radius:8px;font-weight:600">Về trang chủ</a></div></body></html>`);
-        }
-
-        // Tăng clicks trong background
-        prisma.urls.update({
-          where: { id: record.id },
-          data: { clicks: { increment: 1 } }
-        }).catch(err => console.error('Error updating clicks:', err));
-
-        return res.redirect(301, record.original_url);
-      }
+      const handled = await resolveShortlinkRedirect(req, res, alias);
+      if (handled) return;
     } catch (err) {
       console.error('Error checking short link alias:', err);
     }

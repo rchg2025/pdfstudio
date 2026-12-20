@@ -14,6 +14,8 @@ model urls {
   alias        String    @unique @db.VarChar(255)
   clicks       Int       @default(0)
   is_active    Boolean   @default(true)
+  expires_at   DateTime?
+  password     String?   @db.VarChar(255)
   created_at   DateTime? @default(now()) @db.Timestamp(6)
 }
 
