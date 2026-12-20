@@ -7,7 +7,7 @@ import {
   PenTool, FileEdit, FileStack, FileMinus, SplitSquareHorizontal,
   FileArchive, Images, Stamp, ShieldCheck, Wand2, Crop, Maximize,
   Eraser, RefreshCw, Video, Scissors, Music, Volume2, Link as LinkIcon,
-  HardDrive, Type, Compass, Grid, Award
+  HardDrive, Type, Compass, Grid, Award, Clock, MessageSquare, Calculator, FileSearch, Gamepad2
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import SubscriptionModal from './SubscriptionModal';
@@ -78,20 +78,32 @@ const MEGA_MENU_GROUPS: MegaMenuGroup[] = [
     icon: <GraduationCap size={15} />,
     columns: [
       {
-        title: 'Lớp học tương tác & LMS',
+        title: 'Lớp học & Tương tác trực tiếp',
         items: [
           { to: '/dau-truong-live', label: 'Đấu Trường Live', desc: 'Kahoot đố vui trực tiếp, máy chiếu', badge: 'HOT', badgeColor: '#ef4444', icon: <Sparkles size={16} /> },
           { to: '/quan-ly-diem-danh', label: 'Điểm Danh QR Động', desc: 'Chống gian lận, GPS & đổi mã 8s', badge: 'MỚI', badgeColor: '#10b981', icon: <QrCode size={16} /> },
           { to: '/bang-vinh-danh', label: 'Bảng Vinh Danh', desc: 'Tích điểm, Top 1-2-3, Huy hiệu', icon: <Trophy size={16} /> },
           { to: '/quan-ly-thi-trac-nghiem', label: 'Thi Trắc Nghiệm', desc: 'Tự luận, thực hành, xuất LMS', icon: <FileCheck2 size={16} /> },
-          { to: '/anh-tuong-tac-hotspot', label: 'Ảnh Tương Tác Hotspot', desc: 'Gắn điểm chạm tương tác lên ảnh', icon: <Compass size={16} /> },
+          { to: '/buc-tuong-cau-hoi', label: 'Bức Tường Câu Hỏi (Q&A)', desc: 'Hỏi đáp ẩn danh & bình chọn trực tiếp', icon: <MessageSquare size={16} /> },
           { to: '/vong-quay-lop-hoc', label: 'Vòng Quay Lớp Học', desc: 'Gọi tên ngẫu nhiên sinh động', icon: <RefreshCw size={16} /> },
-          { to: '/phieu-bai-tap-tuong-tac', label: 'Phiếu Bài Tập Tương Tác', desc: 'Kéo thả, điền khuyết trực tuyến', icon: <Grid size={16} /> },
-          { to: '/tinh-huong-phan-nhanh', label: 'Tình Huống Phân Nhánh', desc: 'Kịch bản mô phỏng ra quyết định', icon: <Layers size={16} /> }
+          { to: '/dong-ho-hoat-dong', label: 'Đồng Hồ Hoạt Động', desc: 'Đếm ngược thảo luận nhóm & âm báo', icon: <Clock size={16} /> }
         ]
       },
       {
-        title: 'Trợ lý AI & Học liệu số',
+        title: 'Học liệu & Trò chơi tương tác',
+        items: [
+          { to: '/tro-choi-giang-day', label: 'Trò Chơi Giảng Dạy', desc: 'Hộp quà bí mật, thẻ lật, đảo chữ AI', badge: 'MỚI', badgeColor: '#f59e0b', icon: <Gamepad2 size={16} /> },
+          { to: '/anh-tuong-tac-hotspot', label: 'Ảnh Tương Tác Hotspot', desc: 'Gắn điểm chạm tương tác lên ảnh', icon: <Compass size={16} /> },
+          { to: '/phieu-bai-tap-tuong-tac', label: 'Phiếu Bài Tập Tương Tác', desc: 'Kéo thả, điền khuyết trực tuyến', icon: <Grid size={16} /> },
+          { to: '/tinh-huong-phan-nhanh', label: 'Tình Huống Phân Nhánh', desc: 'Kịch bản mô phỏng ra quyết định', icon: <Layers size={16} /> },
+          { to: '/doi-chieu-truoc-sau', label: 'Đối Chiếu Trước - Sau', desc: 'Thanh trượt so sánh trực quan 2 ảnh', icon: <SplitSquareHorizontal size={16} /> },
+          { to: '/quy-trinh-sop', label: 'Sắp Xếp Quy Trình SOP', desc: 'Bài tập kéo thả thứ tự các bước', icon: <Layers size={16} /> },
+          { to: '/phan-loai-ghep-noi', label: 'Phân Loại & Ghép Nối', desc: 'Ghép khái niệm, phân nhóm kiến thức', icon: <Grid size={16} /> },
+          { to: '/bang-tinh-chuyen-nganh', label: 'Bảng Tính Chuyên Ngành', desc: 'Tạo công thức tính nhanh tương tác', icon: <Calculator size={16} /> }
+        ]
+      },
+      {
+        title: 'Trợ lý AI & LMS',
         items: [
           { to: '/hoi-dap-pdf-ai', label: 'Hỏi Đáp PDF AI', desc: 'Đọc hiểu giáo trình, trích dẫn nguồn', badge: 'MỚI', badgeColor: '#2563eb', icon: <Bot size={16} /> },
           { to: '/soan-de-thi-ai', label: 'Soạn Đề Thi AI', desc: 'Bóc tách giáo trình ra ma trận đề', icon: <Sparkles size={16} /> },
@@ -140,13 +152,20 @@ const MEGA_MENU_GROUPS: MegaMenuGroup[] = [
     icon: <ImageIcon size={15} />,
     columns: [
       {
-        title: 'Xử lý ảnh & AI',
+        title: 'Sáng tạo & Chỉnh sửa ảnh',
         items: [
           { to: '/tao-anh-ai', label: 'Tạo Ảnh AI', desc: 'Sinh ảnh minh họa từ mô tả', icon: <Wand2 size={16} /> },
           { to: '/tao-anh-the', label: 'Ảnh Thẻ AI', desc: 'Tách nền xanh/trắng chuẩn 3x4, 4x6', icon: <User size={16} /> },
+          { to: '/photo-enhancer', label: 'Nâng Cấp Ảnh Studio', desc: 'Làm đẹp chân dung, phục hồi ảnh', icon: <Sparkles size={16} /> },
           { to: '/bo-loc-anh', label: 'Bộ Lọc Màu', desc: 'Chỉnh sáng, tương phản & preset màu', icon: <Sparkles size={16} /> },
           { to: '/ghep-anh-nghe-thuat', label: 'Ghép Ảnh Collage', desc: 'Ghép khung lưới ảnh nghệ thuật', icon: <Grid size={16} /> },
           { to: '/tao-khung', label: 'Khung Hình Sự Kiện', desc: 'Ghép avatar theo khung PNG trong suốt', icon: <Layers size={16} /> },
+          { to: '/watermark-studio', label: 'Đóng Dấu Ảnh Hàng Loạt', desc: 'Chèn logo/chữ bản quyền nhiều ảnh', icon: <Stamp size={16} /> }
+        ]
+      },
+      {
+        title: 'Tối ưu & Cắt ghép ảnh',
+        items: [
           { to: '/xoa-nen-mau', label: 'Xóa Nền Màu', desc: 'Tách nền trong suốt trực tiếp', icon: <Eraser size={16} /> },
           { to: '/tang-do-net-anh', label: 'Tăng Độ Nét Ảnh', desc: 'Làm nét ảnh mờ & phục hồi chi tiết', icon: <Wand2 size={16} /> },
           { to: '/image-converter', label: 'Đổi Đuôi Ảnh', desc: 'PNG, JPG, WebP, HEIC sang chuẩn mới', icon: <RefreshCw size={16} /> },
@@ -161,6 +180,9 @@ const MEGA_MENU_GROUPS: MegaMenuGroup[] = [
           { to: '/tai-video-am-thanh', label: 'Tải Video / MP3', desc: 'Tải nhanh video & tách nhạc', icon: <Video size={16} /> },
           { to: '/quay-man-hinh', label: 'Quay Màn Hình', desc: 'Ghi hình bài giảng kèm micro/webcam', icon: <Video size={16} /> },
           { to: '/cat-video', label: 'Cắt Video', desc: 'Cắt đoạn video trực tiếp trên trình duyệt', icon: <Scissors size={16} /> },
+          { to: '/noi-video', label: 'Nối Video', desc: 'Ghép nhiều video thành 1 clip liền mạch', icon: <Film size={16} /> },
+          { to: '/tao-phu-de-video', label: 'Tạo Phụ Đề Video AI', desc: 'Nhận diện giọng nói & chèn sub tự động', badge: 'MỚI', badgeColor: '#9333ea', icon: <Type size={16} /> },
+          { to: '/tach-am-thanh-video', label: 'Tách Âm Thanh Video', desc: 'Trích xuất MP3/WAV từ file video', icon: <Music size={16} /> },
           { to: '/cat-ghep-am-thanh', label: 'Cắt Ghép Audio', desc: 'Biên tập MP3/WAV nhanh gọn', icon: <Music size={16} /> },
           { to: '/doc-van-ban', label: 'Đọc Văn Bản (TTS)', desc: 'Chuyển văn bản thành giọng nói tự nhiên', icon: <Volume2 size={16} /> }
         ]
@@ -176,10 +198,19 @@ const MEGA_MENU_GROUPS: MegaMenuGroup[] = [
       {
         title: 'Văn phòng & Chia sẻ',
         items: [
-          { to: '/qr-link', label: 'QR & Rút gọn Link', desc: 'Tạo link ngắn & mã QR theo dõi lượt click', icon: <LinkIcon size={16} /> },
+          { to: '/qr-link', label: 'QR & Rút gọn Link', desc: 'Tạo link ngắn, mật khẩu, hạn dùng & QR', icon: <LinkIcon size={16} /> },
           { to: '/tao-ma-qr-nang-cao', label: 'Tạo Mã QR Nâng Cao', desc: 'QR logo, màu thương hiệu, xuất SVG/PNG', icon: <QrCode size={16} /> },
           { to: '/xoa-dau-tieng-viet', label: 'Xóa Dấu Tiếng Việt', desc: 'Chuẩn hóa tên file & văn bản không dấu', icon: <Type size={16} /> },
           { to: '/sao-chep-drive', label: 'Sao Chép Google Drive', desc: 'Nhân bản thư mục/tài liệu Drive nhanh', icon: <HardDrive size={16} /> }
+        ]
+      },
+      {
+        title: 'Hệ thống & Kiểm duyệt',
+        items: [
+          { to: '/kiem-tra-dao-van-chinh-ta', label: 'Kiểm Tra Đạo Văn & Chính Tả', desc: 'Soát lỗi chính tả, ngữ pháp & văn bản AI', badge: 'MỚI', badgeColor: '#059669', icon: <FileSearch size={16} /> },
+          { to: '/kiem-tra-ban-quyen-video', label: 'Kiểm Tra Bản Quyền Video', desc: 'Rà soát bản quyền âm thanh, hình ảnh', icon: <ShieldCheck size={16} /> },
+          { to: '/tim-file-trung', label: 'Tìm File Trùng Lặp', desc: 'Quét và dọn dẹp tệp trùng trong thư mục', icon: <FileStack size={16} /> },
+          { to: '/toi-uu-may-tinh', label: 'Tối Ưu Máy Tính', desc: 'Hướng dẫn & công cụ dọn dẹp hệ thống', icon: <Sparkles size={16} /> }
         ]
       }
     ]
