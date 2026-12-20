@@ -59,9 +59,11 @@ import {
   Apple,
   Monitor,
   DownloadCloud,
-  Building2
+  Building2,
+  Share2
 } from 'lucide-react';
 import InstallAppModal, { type InstallTabType } from '../components/InstallAppModal';
+import ShareModal, { type SharePayload } from '../components/ShareModal';
 import './Home.css';
 
 const partyTools = [
@@ -541,6 +543,33 @@ const Home = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [installDefaultTab, setInstallDefaultTab] = useState<InstallTabType>('android');
+  const [sharePayload, setSharePayload] = useState<SharePayload | null>(null);
+
+  const openToolShare = (
+    e: React.MouseEvent,
+    tool: { path: string; title: string; desc: string }
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const cleanTitle = tool.title.replace(/^[^\w\p{L}]+/u, '').trim();
+    setSharePayload({
+      title: cleanTitle,
+      description: tool.desc,
+      url: `${window.location.origin}${tool.path}`,
+    });
+  };
+
+  const renderShareButton = (tool: { path: string; title: string; desc: string }) => (
+    <button
+      type="button"
+      className="tool-share-btn"
+      onClick={(e) => openToolShare(e, tool)}
+      title="Chia sẻ liên kết ứng dụng này"
+      aria-label={`Chia sẻ ${tool.title}`}
+    >
+      <Share2 size={14} />
+    </button>
+  );
 
   const openInstallApp = (tab: InstallTabType) => {
     setInstallDefaultTab(tab);
@@ -839,6 +868,7 @@ const Home = () => {
                   <h3 className="tool-title">{tool.title}</h3>
                   <p className="tool-desc">{tool.desc}</p>
                 </div>
+                {renderShareButton(tool)}
               </Link>
             ))}
           </div>
@@ -875,6 +905,7 @@ const Home = () => {
                   <h3 className="tool-title">{tool.title}</h3>
                   <p className="tool-desc">{tool.desc}</p>
                 </div>
+                {renderShareButton(tool)}
               </Link>
             ))}
           </div>
@@ -900,6 +931,7 @@ const Home = () => {
                   <h3 className="tool-title">{tool.title}</h3>
                   <p className="tool-desc">{tool.desc}</p>
                 </div>
+                {renderShareButton(tool)}
               </Link>
             ))}
           </div>
@@ -925,6 +957,7 @@ const Home = () => {
                   <h3 className="tool-title">{tool.title}</h3>
                   <p className="tool-desc">{tool.desc}</p>
                 </div>
+                {renderShareButton(tool)}
               </Link>
             ))}
           </div>
@@ -961,6 +994,7 @@ const Home = () => {
                   <h3 className="tool-title">{tool.title}</h3>
                   <p className="tool-desc">{tool.desc}</p>
                 </div>
+                {renderShareButton(tool)}
               </Link>
             ))}
           </div>
@@ -986,6 +1020,7 @@ const Home = () => {
                   <h3 className="tool-title">{tool.title}</h3>
                   <p className="tool-desc">{tool.desc}</p>
                 </div>
+                {renderShareButton(tool)}
               </Link>
             ))}
           </div>
@@ -1018,6 +1053,13 @@ const Home = () => {
         isOpen={installModalOpen}
         onClose={() => setInstallModalOpen(false)}
         defaultTab={installDefaultTab}
+      />
+
+      {/* Modal chia sẻ liên kết ứng dụng / tiện ích */}
+      <ShareModal
+        isOpen={Boolean(sharePayload)}
+        onClose={() => setSharePayload(null)}
+        payload={sharePayload}
       />
     </div>
   );

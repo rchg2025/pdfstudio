@@ -7,11 +7,12 @@ import {
   PenTool, FileEdit, FileStack, FileMinus, SplitSquareHorizontal,
   FileArchive, Images, Stamp, ShieldCheck, Wand2, Crop, Maximize,
   Eraser, RefreshCw, Video, Scissors, Music, Volume2, Link as LinkIcon,
-  HardDrive, Type, Compass, Grid, Award, Clock, MessageSquare, Calculator, FileSearch, Gamepad2
+  HardDrive, Type, Compass, Grid, Award, Clock, MessageSquare, Calculator, FileSearch, Gamepad2, Share2
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import SubscriptionModal from './SubscriptionModal';
 import GlobalSearchModal from './GlobalSearchModal';
+import ShareModal from './ShareModal';
 import './Navbar.css';
 
 interface MegaMenuItem {
@@ -222,6 +223,7 @@ const Navbar = () => {
   const [activeDesktopMenu, setActiveDesktopMenu] = useState<string | null>(null);
   const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isShareOpen, setIsShareOpen] = useState(false);
   
   const location = useLocation();
   const { user, logout, isExpired, remainingDays } = useAuth();
@@ -708,6 +710,18 @@ const Navbar = () => {
             <kbd>⌘K</kbd>
           </button>
 
+          {/* Share Current App / Page Button */}
+          <button
+            type="button"
+            className="navbar-share-btn"
+            onClick={() => setIsShareOpen(true)}
+            title="Chia sẻ ứng dụng / trang hiện tại"
+            aria-label="Chia sẻ trang hiện tại"
+          >
+            <Share2 size={15} />
+            <span>Chia sẻ</span>
+          </button>
+
           {user ? (
             <>
               {/* Subscription Pill */}
@@ -765,6 +779,17 @@ const Navbar = () => {
             <Search size={19} />
           </button>
 
+          {/* Mobile Share Icon Button */}
+          <button
+            type="button"
+            className="mobile-search-icon-btn"
+            onClick={() => setIsShareOpen(true)}
+            aria-label="Chia sẻ trang hiện tại"
+            title="Chia sẻ"
+          >
+            <Share2 size={18} />
+          </button>
+
           {user && (
             <button
               type="button"
@@ -805,6 +830,11 @@ const Navbar = () => {
       <GlobalSearchModal
         isOpen={isSearchOpen}
         onClose={() => setIsSearchOpen(false)}
+      />
+
+      <ShareModal
+        isOpen={isShareOpen}
+        onClose={() => setIsShareOpen(false)}
       />
     </header>
   );
