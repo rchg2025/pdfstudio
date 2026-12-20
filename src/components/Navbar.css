@@ -19,8 +19,8 @@
   max-width: 100%;
   box-sizing: border-box;
   height: 4.15rem;
-  padding: 0 1.75rem;
-  gap: 1.5rem;
+  padding: 0 1.25rem;
+  gap: 0.75rem;
   position: relative;
 }
 
@@ -821,6 +821,55 @@
   border-color: #2563eb;
   color: #ffffff;
   box-shadow: 0 2px 8px rgba(37, 99, 235, 0.25);
+}
+
+.navbar-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(241, 245, 249, 0.9);
+  border: 1px solid rgba(203, 213, 225, 0.85);
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  flex-shrink: 0;
+  text-decoration: none;
+}
+
+.navbar-icon-btn:hover,
+.navbar-icon-btn.active {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #2563eb;
+  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.16);
+}
+
+.navbar-icon-btn-share {
+  background: rgba(239, 246, 255, 0.95);
+  border-color: rgba(147, 197, 253, 0.9);
+  color: #2563eb;
+}
+
+.navbar-icon-btn-share:hover {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.navbar-icon-btn-logout {
+  color: #ef4444;
+  background: rgba(254, 242, 242, 0.85);
+  border-color: rgba(254, 202, 202, 0.9);
+}
+
+.navbar-icon-btn-logout:hover {
+  background: #ef4444;
+  border-color: #ef4444;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.25);
 }
 
 .mobile-search-icon-btn {

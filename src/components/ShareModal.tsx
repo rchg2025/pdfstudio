@@ -139,6 +139,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, payload
     `${resolved.title}\n${resolved.description}\n\nTruy cập ngay tại: ${resolved.url}`
   );
   const encodedWhatsappText = encodeURIComponent(`${resolved.title}\n${resolved.url}`);
+  const zaloJsonBytes = new TextEncoder().encode(JSON.stringify({ url: resolved.url }));
+  const zaloBase64 = window.btoa(String.fromCharCode(...zaloJsonBytes));
+  const zaloShareUrl = `https://sp.zalo.me/share_inline?d=${encodeURIComponent(zaloBase64)}`;
 
   const platforms = [
     {
@@ -149,7 +152,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, payload
     },
     {
       name: 'Zalo',
-      href: `https://zalo.me/share?url=${encodedUrl}`,
+      href: zaloShareUrl,
       bg: '#0068ff',
       badge: 'Z',
     },

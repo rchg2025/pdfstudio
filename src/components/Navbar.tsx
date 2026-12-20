@@ -7,7 +7,8 @@ import {
   PenTool, FileEdit, FileStack, FileMinus, SplitSquareHorizontal,
   FileArchive, Images, Stamp, ShieldCheck, Wand2, Crop, Maximize,
   Eraser, RefreshCw, Video, Scissors, Music, Volume2, Link as LinkIcon,
-  HardDrive, Type, Compass, Grid, Award, Clock, MessageSquare, Calculator, FileSearch, Gamepad2, Share2
+  HardDrive, Type, Compass, Grid, Award, Clock, MessageSquare, Calculator, FileSearch, Gamepad2, Share2,
+  LayoutDashboard, LogOut
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import SubscriptionModal from './SubscriptionModal';
@@ -697,29 +698,27 @@ const Navbar = () => {
         </nav>
 
         {/* Auth Links - Desktop Only */}
-        <div className="desktop-auth-links" style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-          {/* Quick Search Button on Desktop */}
+        <div className="desktop-auth-links" style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexShrink: 0 }}>
+          {/* Quick Search Icon Button on Desktop */}
           <button
             type="button"
-            className="navbar-search-trigger"
+            className="navbar-icon-btn"
             onClick={() => setIsSearchOpen(true)}
             title="Tìm kiếm nhanh công cụ (Ctrl+K hoặc ⌘K)"
+            aria-label="Tìm kiếm nhanh công cụ"
           >
-            <Search size={15} />
-            <span>Tìm kiếm...</span>
-            <kbd>⌘K</kbd>
+            <Search size={16} />
           </button>
 
-          {/* Share Current App / Page Button */}
+          {/* Share Current App / Page Icon Button */}
           <button
             type="button"
-            className="navbar-share-btn"
+            className="navbar-icon-btn navbar-icon-btn-share"
             onClick={() => setIsShareOpen(true)}
             title="Chia sẻ ứng dụng / trang hiện tại"
             aria-label="Chia sẻ trang hiện tại"
           >
-            <Share2 size={15} />
-            <span>Chia sẻ</span>
+            <Share2 size={16} />
           </button>
 
           {user ? (
@@ -732,10 +731,10 @@ const Navbar = () => {
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '0.4rem',
-                  padding: '0.35rem 0.75rem',
+                  gap: '0.32rem',
+                  padding: '0.3rem 0.62rem',
                   borderRadius: '9999px',
-                  fontSize: '0.82rem',
+                  fontSize: '0.78rem',
                   fontWeight: 600,
                   cursor: 'pointer',
                   border: isExpired ? '1px solid #f87171' : user.isLifetime ? '1px solid #34d399' : '1px solid #93c5fd',
@@ -745,25 +744,53 @@ const Navbar = () => {
                   whiteSpace: 'nowrap'
                 }}
               >
-                <Crown size={15} />
-                {user.isLifetime ? 'Vĩnh Viễn' : isExpired ? 'Hết hạn (Gia hạn)' : `Còn ${remainingDays} ngày`}
+                <Crown size={14} />
+                {user.isLifetime ? 'Vĩnh Viễn' : isExpired ? 'Hết hạn' : `${remainingDays} ngày`}
               </button>
 
-              <NavLink 
-                to="/thong-tin-ca-nhan" 
-                className={({isActive}) => isActive ? "nav-link active" : "nav-link"}
-                title="Xem hồ sơ, thời hạn sử dụng và đổi mật khẩu"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+              <NavLink
+                to="/thong-tin-ca-nhan"
+                className={({isActive}) => `navbar-icon-btn ${isActive ? 'active' : ''}`}
+                title="Thông tin cá nhân & đổi mật khẩu"
+                aria-label="Thông tin cá nhân"
               >
-                <User size={15} /> Cá nhân
+                <User size={16} />
               </NavLink>
 
-              {user.role === 'ADMIN' && <NavLink to="/admin" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Quản trị</NavLink>}
-              {(!user.role || user.role === 'USER') && <NavLink to="/dashboard" className={({isActive}) => isActive ? "nav-link active" : "nav-link"}>Bảng điều khiển</NavLink>}
-              <button onClick={logout} className="nav-link logout-btn" style={{ color: '#ef4444' }}>Đăng xuất</button>
+              {user.role === 'ADMIN' && (
+                <NavLink
+                  to="/admin"
+                  className={({isActive}) => `navbar-icon-btn ${isActive ? 'active' : ''}`}
+                  title="Quản trị hệ thống"
+                  aria-label="Quản trị hệ thống"
+                >
+                  <ShieldCheck size={16} />
+                </NavLink>
+              )}
+
+              {(!user.role || user.role === 'USER') && (
+                <NavLink
+                  to="/dashboard"
+                  className={({isActive}) => `navbar-icon-btn ${isActive ? 'active' : ''}`}
+                  title="Bảng điều khiển của tôi"
+                  aria-label="Bảng điều khiển"
+                >
+                  <LayoutDashboard size={16} />
+                </NavLink>
+              )}
+
+              <button
+                type="button"
+                onClick={logout}
+                className="navbar-icon-btn navbar-icon-btn-logout"
+                title="Đăng xuất"
+                aria-label="Đăng xuất"
+              >
+                <LogOut size={16} />
+              </button>
             </>
           ) : (
-            <NavLink to="/login" className="btn btn-primary" style={{ padding: '0.5rem 1rem', borderRadius: '0.5rem', fontWeight: 600 }}>Đăng nhập</NavLink>
+            <NavLink to="/login" className="btn btn-primary" style={{ padding: '0.45rem 0.9rem', borderRadius: '0.5rem', fontWeight: 600, fontSize: '0.84rem', whiteSpace: 'nowrap' }}>Đăng nhập</NavLink>
           )}
         </div>
 
