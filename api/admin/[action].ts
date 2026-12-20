@@ -435,6 +435,293 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
+    // -------------------------------------------------------------
+    // OVERVIEW STATS
+    // -------------------------------------------------------------
+    if (action === 'overview') {
+      if (req.method !== 'GET') return res.status(405).json({ message: 'Method not allowed' });
+      const [
+        usersCount,
+        ordersPendingCount,
+        framesCount,
+        urlsCount,
+        quizzesCount,
+        quizSubmissionsCount,
+        syllabusesCount,
+        attendanceCount,
+        attendanceRecordsCount,
+        leaderboardsCount,
+        studentsCount,
+        battlesCount,
+        pdfChatsCount,
+        qaRoomsCount
+      ] = await Promise.all([
+        prisma.user.count(),
+        prisma.subscriptionOrder.count({ where: { status: 'PENDING' } }),
+        prisma.frame.count(),
+        prisma.urls.count(),
+        prisma.quizPackage.count(),
+        prisma.quizSubmission.count(),
+        prisma.syllabusSubject.count(),
+        prisma.attendanceSession.count(),
+        prisma.attendanceRecord.count(),
+        prisma.leaderboardGroup.count(),
+        prisma.studentScore.count(),
+        prisma.liveBattleRoom.count(),
+        prisma.pdfChatSession.count(),
+        prisma.qaRoom.count()
+      ]);
+
+      return res.status(200).json({
+        usersCount,
+        ordersPendingCount,
+        framesCount,
+        urlsCount,
+        quizzesCount,
+        quizSubmissionsCount,
+        syllabusesCount,
+        attendanceCount,
+        attendanceRecordsCount,
+        leaderboardsCount,
+        studentsCount,
+        battlesCount,
+        pdfChatsCount,
+        qaRoomsCount
+      });
+    }
+
+    // -------------------------------------------------------------
+    // USER APPS DATA MANAGEMENT (Quản lý dữ liệu ứng dụng theo người dùng)
+    // -------------------------------------------------------------
+    if (action === 'user-apps') {
+      const app = (req.query?.app as string) || (req.body?.app as string);
+      const filterUserId = req.query?.userId as string | undefined;
+
+      // Helper map userId -> { name, email }
+      const loadUsersMap = async () => {
+        const allUsers = await prisma.user.findMany({
+          select: { id: true, name: true, email: true }
+        });
+        const map = new Map<string, { name: string | null; email: string }>();
+        for (const u of allUsers) map.set(u.id, { name: u.name, email: u.email });
+        return map;
+      };
+
+      if (req.method === 'GET') {
+        const usersMap = await loadUsersMap();
+        const attachOwner = (items: any[], uidField = 'userId') =>
+          items.map(item => {
+            const owner = item[uidField] ? usersMap.get(item[uidField]) : undefined;
+            return {
+              ...item,
+              ownerName: owner?.name || null,
+              ownerEmail: owner?.email || null
+            };
+          });
+
+        if (app === 'quizzes') {
+          const where = filterUserId ? { userId: filterUserId } : undefined;
+          const [rows, subCounts] = await Promise.all([
+            prisma.quizPackage.findMany({ where, orderBy: { createdAt: 'desc' } }),
+            prisma.quizSubmission.groupBy({ by: ['quizId'], _count: { id: true } })
+          ]);
+          const countMap = new Map(subCounts.map(s => [s.quizId, s._count.id]));
+          const mapped = rows.map(r => ({
+            id: r.id,
+            userId: r.userId,
+            title: r.title,
+            subject: r.subject,
+            code: r.code,
+            isOpen: r.isOpen,
+            questionCount: Array.isArray(r.questions) ? r.questions.length : 0,
+            submissionCount: countMap.get(r.id) || 0,
+            createdAt: r.createdAt
+          }));
+          return res.status(200).json(attachOwner(mapped));
+        }
+
+        if (app === 'syllabuses') {
+          const where = filterUserId ? { userId: filterUserId } : undefined;
+          const rows = await prisma.syllabusSubject.findMany({ where, orderBy: { createdAt: 'desc' } });
+          const mapped = rows.map(r => ({
+            id: r.id,
+            userId: r.userId,
+            name: r.name,
+            schoolName: r.schoolName,
+            departmentName: r.departmentName,
+            sourceType: r.sourceType,
+            chapterCount: Array.isArray(r.tree) ? r.tree.length : 0,
+            createdAt: r.createdAt
+          }));
+          return res.status(200).json(attachOwner(mapped));
+        }
+
+        if (app === 'attendance') {
+          const where = filterUserId ? { userId: filterUserId } : undefined;
+          const rows = await prisma.attendanceSession.findMany({
+            where,
+            include: { _count: { select: { records: true } } },
+            orderBy: { createdAt: 'desc' }
+          });
+          const mapped = rows.map(r => ({
+            id: r.id,
+            userId: r.userId,
+            title: r.title,
+            className: r.className,
+            code: r.code,
+            isOpen: r.isOpen,
+            requireGps: r.requireGps,
+            recordCount: r._count.records,
+            createdAt: r.createdAt
+          }));
+          return res.status(200).json(attachOwner(mapped));
+        }
+
+        if (app === 'leaderboards') {
+          const where = filterUserId ? { userId: filterUserId } : undefined;
+          const rows = await prisma.leaderboardGroup.findMany({
+            where,
+            include: { _count: { select: { students: true } } },
+            orderBy: { createdAt: 'desc' }
+          });
+          const mapped = rows.map(r => ({
+            id: r.id,
+            userId: r.userId,
+            name: r.name,
+            className: r.className,
+            description: r.description,
+            studentCount: r._count.students,
+            createdAt: r.createdAt
+          }));
+          return res.status(200).json(attachOwner(mapped));
+        }
+
+        if (app === 'battles') {
+          const where = filterUserId ? { userId: filterUserId } : undefined;
+          const rows = await prisma.liveBattleRoom.findMany({
+            where,
+            include: { _count: { select: { players: true } } },
+            orderBy: { createdAt: 'desc' }
+          });
+          const mapped = rows.map(r => ({
+            id: r.id,
+            userId: r.userId,
+            title: r.title,
+            pinCode: r.pinCode,
+            status: r.status,
+            questionCount: Array.isArray(r.questions) ? r.questions.length : 0,
+            playerCount: r._count.players,
+            createdAt: r.createdAt
+          }));
+          return res.status(200).json(attachOwner(mapped));
+        }
+
+        if (app === 'pdfchats') {
+          const where = filterUserId ? { userId: filterUserId } : undefined;
+          const rows = await prisma.pdfChatSession.findMany({
+            where,
+            select: {
+              id: true,
+              userId: true,
+              fileName: true,
+              fileSize: true,
+              pageCount: true,
+              messages: true,
+              createdAt: true
+            },
+            orderBy: { createdAt: 'desc' }
+          });
+          const mapped = rows.map(r => ({
+            id: r.id,
+            userId: r.userId,
+            fileName: r.fileName,
+            fileSize: r.fileSize,
+            pageCount: r.pageCount,
+            messageCount: Array.isArray(r.messages) ? r.messages.length : 0,
+            createdAt: r.createdAt
+          }));
+          return res.status(200).json(attachOwner(mapped));
+        }
+
+        if (app === 'qarooms') {
+          const rows = await prisma.qaRoom.findMany({
+            include: { _count: { select: { questions: true } } },
+            orderBy: { createdAt: 'desc' }
+          });
+          const mapped = rows.map(r => ({
+            id: r.id,
+            code: r.code,
+            title: r.title,
+            subject: r.subject,
+            teacherName: r.teacherName,
+            isOpen: r.isOpen,
+            questionCount: r._count.questions,
+            createdAt: r.createdAt
+          }));
+          return res.status(200).json(mapped);
+        }
+
+        return res.status(400).json({ message: 'Ứng dụng không hợp lệ' });
+      }
+
+      if (req.method === 'PATCH') {
+        const { id, isOpen } = req.body || {};
+        if (!id || typeof isOpen !== 'boolean') {
+          return res.status(400).json({ message: 'Thiếu ID hoặc trạng thái' });
+        }
+        if (app === 'quizzes') {
+          const updated = await prisma.quizPackage.update({ where: { id }, data: { isOpen } });
+          return res.status(200).json(updated);
+        }
+        if (app === 'attendance') {
+          const updated = await prisma.attendanceSession.update({ where: { id }, data: { isOpen } });
+          return res.status(200).json(updated);
+        }
+        if (app === 'qarooms') {
+          const updated = await prisma.qaRoom.update({ where: { id }, data: { isOpen } });
+          return res.status(200).json(updated);
+        }
+        return res.status(400).json({ message: 'Ứng dụng không hỗ trợ cập nhật trạng thái' });
+      }
+
+      if (req.method === 'DELETE') {
+        const id = (req.query?.id as string) || (req.body?.id as string);
+        if (!id) return res.status(400).json({ message: 'Thiếu ID cần xóa' });
+
+        if (app === 'quizzes') {
+          await prisma.quizSubmission.deleteMany({ where: { quizId: id } });
+          await prisma.quizPackage.delete({ where: { id } });
+          return res.status(200).json({ message: 'Đã xóa bộ đề thi và bài nộp liên quan' });
+        }
+        if (app === 'syllabuses') {
+          await prisma.syllabusSubject.delete({ where: { id } });
+          return res.status(200).json({ message: 'Đã xóa đề cương học phần' });
+        }
+        if (app === 'attendance') {
+          await prisma.attendanceSession.delete({ where: { id } });
+          return res.status(200).json({ message: 'Đã xóa phiên điểm danh' });
+        }
+        if (app === 'leaderboards') {
+          await prisma.leaderboardGroup.delete({ where: { id } });
+          return res.status(200).json({ message: 'Đã xóa bảng vinh danh' });
+        }
+        if (app === 'battles') {
+          await prisma.liveBattleRoom.delete({ where: { id } });
+          return res.status(200).json({ message: 'Đã xóa phòng đấu trường' });
+        }
+        if (app === 'pdfchats') {
+          await prisma.pdfChatSession.delete({ where: { id } });
+          return res.status(200).json({ message: 'Đã xóa phiên hỏi đáp PDF' });
+        }
+        if (app === 'qarooms') {
+          await prisma.qaRoom.delete({ where: { id } });
+          return res.status(200).json({ message: 'Đã xóa phòng hỏi đáp Q&A' });
+        }
+
+        return res.status(400).json({ message: 'Ứng dụng không hợp lệ' });
+      }
+    }
+
     return res.status(405).json({ message: 'Method not allowed' });
   } catch (error: any) {
     if (error.message === 'Unauthorized' || error.message === 'Forbidden') {

@@ -1,15 +1,101 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { useNotification } from '../contexts/NotificationContext';
-import { Eye, Edit, Trash2, ExternalLink, UserCheck, UserX, ShieldCheck, ShieldAlert, Crown, CheckCircle, XCircle, Clock, Check, X, Banknote, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  Eye, Edit, Trash2, ExternalLink, UserCheck, UserX, ShieldCheck, ShieldAlert,
+  Crown, CheckCircle, XCircle, Clock, Check, X, Banknote, ChevronLeft, ChevronRight,
+  LayoutDashboard, Users, CreditCard, Image, FileQuestion, BookOpen, QrCode, Trophy,
+  Swords, MessageSquareText, MessagesSquare, Link2, Settings, Menu, PanelLeftClose,
+  PanelLeftOpen, RefreshCw, Lock, Unlock
+} from "lucide-react";
+import './Admin.css';
 
+const USER_APP_KEYS = ['quizzes', 'syllabuses', 'attendance', 'leaderboards', 'battles', 'pdfchats', 'qarooms'] as const;
+type UserAppKey = typeof USER_APP_KEYS[number];
+
+const USER_APP_META: Record<UserAppKey, {
+  title: string;
+  subtitle: string;
+  appRoute: string;
+  appLabel: string;
+  hasUserOwner: boolean;
+  hasToggleOpen: boolean;
+}> = {
+  quizzes: {
+    title: 'Đề Thi Trắc Nghiệm',
+    subtitle: 'Quản lý toàn bộ gói đề thi và bài nộp do người dùng tạo',
+    appRoute: '/quan-ly-thi-trac-nghiem',
+    appLabel: 'Mở Quản lý Đề thi',
+    hasUserOwner: true,
+    hasToggleOpen: true,
+  },
+  syllabuses: {
+    title: 'Đề Cương & Soạn Đề AI',
+    subtitle: 'Quản lý danh mục đề cương học phần đã lưu của từng giảng viên',
+    appRoute: '/soan-de-thi-ai',
+    appLabel: 'Mở Soạn đề AI',
+    hasUserOwner: true,
+    hasToggleOpen: false,
+  },
+  attendance: {
+    title: 'Điểm Danh QR Động',
+    subtitle: 'Quản lý các buổi điểm danh QR và lượt check-in của sinh viên',
+    appRoute: '/quan-ly-diem-danh',
+    appLabel: 'Mở Điểm danh QR',
+    hasUserOwner: true,
+    hasToggleOpen: true,
+  },
+  leaderboards: {
+    title: 'Bảng Vinh Danh & Tích Điểm',
+    subtitle: 'Quản lý các lớp học, nhóm thi đua và bảng điểm học viên',
+    appRoute: '/bang-vinh-danh',
+    appLabel: 'Mở Bảng vinh danh',
+    hasUserOwner: true,
+    hasToggleOpen: false,
+  },
+  battles: {
+    title: 'Đấu Trường Live (Quiz Battle)',
+    subtitle: 'Quản lý các phòng thi đấu trực tiếp và người tham gia',
+    appRoute: '/dau-truong-live',
+    appLabel: 'Mở Đấu trường Live',
+    hasUserOwner: true,
+    hasToggleOpen: false,
+  },
+  pdfchats: {
+    title: 'Hỏi Đáp Tài Liệu PDF AI',
+    subtitle: 'Quản lý các phiên phân tích và hỏi đáp tài liệu PDF của người dùng',
+    appRoute: '/hoi-dap-pdf-ai',
+    appLabel: 'Mở Hỏi đáp PDF AI',
+    hasUserOwner: true,
+    hasToggleOpen: false,
+  },
+  qarooms: {
+    title: 'Bức Tường Câu Hỏi (Q&A)',
+    subtitle: 'Quản lý các phòng thảo luận ẩn danh và câu hỏi của sinh viên',
+    appRoute: '/buc-tuong-cau-hoi',
+    appLabel: 'Mở Bức tường Q&A',
+    hasUserOwner: false,
+    hasToggleOpen: true,
+  }
+};
 
 export default function Admin() {
   const { user, token } = useAuth();
   const { showToast, showConfirm } = useNotification();
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState('frames');
+  const [activeTab, setActiveTab] = useState('overview');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [overviewStats, setOverviewStats] = useState<any>(null);
+  const [loadingOverview, setLoadingOverview] = useState(false);
+
+  // States cho Quản lý Ứng dụng người dùng
+  const [appRecords, setAppRecords] = useState<any[]>([]);
+  const [loadingAppRecords, setLoadingAppRecords] = useState(false);
+  const [appSearchQuery, setAppSearchQuery] = useState('');
+  const [appUserFilter, setAppUserFilter] = useState('all');
+  const [appPage, setAppPage] = useState(1);
   
   // States cho Link Rút gọn
   const [urls, setUrls] = useState<any[]>([]);
@@ -80,7 +166,10 @@ export default function Admin() {
       navigate('/login');
       return;
     }
-    
+
+    if (!overviewStats) fetchOverview();
+
+    if (activeTab === 'overview') fetchOverview();
     if (activeTab === 'frames') fetchFrames();
     if (activeTab === 'users') fetchUsers();
     if (activeTab === 'orders') fetchOrders();
@@ -89,7 +178,89 @@ export default function Admin() {
       fetchDriveBackups();
     }
     if (activeTab === 'urls') fetchUrls();
+
+    if (USER_APP_KEYS.includes(activeTab as UserAppKey)) {
+      if (users.length === 0) fetchUsers();
+      setAppSearchQuery('');
+      setAppUserFilter('all');
+      setAppPage(1);
+      fetchUserAppRecords(activeTab as UserAppKey);
+    }
   }, [activeTab]);
+
+  const fetchOverview = async () => {
+    setLoadingOverview(true);
+    try {
+      const res = await fetch('/api/admin/overview', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) setOverviewStats(await res.json());
+    } catch (e) {
+      console.error('Lỗi tải thống kê tổng quan:', e);
+    } finally {
+      setLoadingOverview(false);
+    }
+  };
+
+  const fetchUserAppRecords = async (appKey: UserAppKey, userIdFilter?: string) => {
+    setLoadingAppRecords(true);
+    try {
+      const qs = new URLSearchParams({ app: appKey });
+      if (userIdFilter && userIdFilter !== 'all') qs.set('userId', userIdFilter);
+      const res = await fetch(`/api/admin/user-apps?${qs.toString()}`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        setAppRecords(await res.json());
+      } else {
+        setAppRecords([]);
+      }
+    } catch (e) {
+      console.error('Lỗi tải dữ liệu ứng dụng:', e);
+      setAppRecords([]);
+    } finally {
+      setLoadingAppRecords(false);
+    }
+  };
+
+  const handleToggleAppOpen = async (appKey: UserAppKey, item: any) => {
+    try {
+      const res = await fetch('/api/admin/user-apps', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ app: appKey, id: item.id, isOpen: !item.isOpen })
+      });
+      if (res.ok) {
+        showToast(`Đã ${!item.isOpen ? 'mở khóa' : 'tạm đóng'} thành công`, 'success');
+        setAppRecords(prev => prev.map(r => r.id === item.id ? { ...r, isOpen: !item.isOpen } : r));
+      } else {
+        showToast('Không thể cập nhật trạng thái', 'error');
+      }
+    } catch {
+      showToast('Lỗi kết nối máy chủ', 'error');
+    }
+  };
+
+  const handleDeleteAppRecord = (appKey: UserAppKey, id: string, label: string) => {
+    showConfirm(`Bạn có chắc chắn muốn xóa vĩnh viễn "${label}"? Dữ liệu liên quan sẽ không thể khôi phục.`, async () => {
+      try {
+        const res = await fetch(`/api/admin/user-apps?app=${appKey}&id=${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        const data = await res.json();
+        if (res.ok) {
+          showToast(data.message || 'Đã xóa thành công', 'success');
+          setAppRecords(prev => prev.filter(r => r.id !== id));
+          fetchOverview();
+        } else {
+          showToast(data.message || 'Xóa thất bại', 'error');
+        }
+      } catch {
+        showToast('Lỗi kết nối máy chủ', 'error');
+      }
+    });
+  };
 
   const fetchOrders = async () => {
     setLoadingOrders(true);
@@ -673,6 +844,59 @@ export default function Admin() {
   const paginatedUrls = filteredUrls.slice((urlsPage - 1) * itemsPerPage, urlsPage * itemsPerPage);
   const totalUrlPages = Math.ceil(filteredUrls.length / itemsPerPage);
 
+  const filteredAppRecords = appRecords.filter((item: any) => {
+    const matchUser = appUserFilter === 'all' || item.userId === appUserFilter;
+    const q = appSearchQuery.trim().toLowerCase();
+    if (!q) return matchUser;
+    const haystack = [
+      item.title, item.name, item.fileName, item.subject, item.className,
+      item.schoolName, item.departmentName, item.teacherName,
+      item.code, item.pinCode, item.ownerName, item.ownerEmail
+    ].filter(Boolean).join(' ').toLowerCase();
+    return matchUser && haystack.includes(q);
+  });
+
+  const paginatedAppRecords = filteredAppRecords.slice((appPage - 1) * itemsPerPage, appPage * itemsPerPage);
+  const totalAppPages = Math.ceil(filteredAppRecords.length / itemsPerPage);
+
+  const selectMenuTab = (tabId: string) => {
+    setActiveTab(tabId);
+    setMobileDrawerOpen(false);
+  };
+
+  const ADMIN_MENU_GROUPS = [
+    {
+      groupTitle: 'Hệ thống & Tài khoản',
+      items: [
+        { id: 'overview', label: 'Tổng Quan Hệ Thống', icon: LayoutDashboard, badge: null },
+        { id: 'users', label: 'Quản Lý Tài Khoản', icon: Users, badge: overviewStats?.usersCount ?? null },
+        { id: 'orders', label: 'Gia Hạn & Chuyển Khoản', icon: CreditCard, badge: overviewStats?.ordersPendingCount || null, alert: (overviewStats?.ordersPendingCount || 0) > 0 },
+      ]
+    },
+    {
+      groupTitle: 'Ứng dụng lưu dữ liệu',
+      items: [
+        { id: 'frames', label: 'Khung Hình & Ghép Ảnh', icon: Image, badge: overviewStats?.framesCount ?? null },
+        { id: 'quizzes', label: 'Thi Trắc Nghiệm', icon: FileQuestion, badge: overviewStats?.quizzesCount ?? null },
+        { id: 'syllabuses', label: 'Đề Cương & Soạn Đề AI', icon: BookOpen, badge: overviewStats?.syllabusesCount ?? null },
+        { id: 'attendance', label: 'Điểm Danh QR Động', icon: QrCode, badge: overviewStats?.attendanceCount ?? null },
+        { id: 'leaderboards', label: 'Bảng Vinh Danh', icon: Trophy, badge: overviewStats?.leaderboardsCount ?? null },
+        { id: 'battles', label: 'Đấu Trường Live', icon: Swords, badge: overviewStats?.battlesCount ?? null },
+        { id: 'pdfchats', label: 'Hỏi Đáp PDF AI', icon: MessageSquareText, badge: overviewStats?.pdfChatsCount ?? null },
+        { id: 'qarooms', label: 'Bức Tường Q&A', icon: MessagesSquare, badge: overviewStats?.qaRoomsCount ?? null },
+        { id: 'urls', label: 'Link Rút Gọn (QR)', icon: Link2, badge: overviewStats?.urlsCount ?? null },
+      ]
+    },
+    {
+      groupTitle: 'Cấu hình & Sao lưu',
+      items: [
+        { id: 'settings', label: 'Cấu Hình Hệ Thống', icon: Settings, badge: null },
+      ]
+    }
+  ];
+
+  const currentMenuMeta = ADMIN_MENU_GROUPS.flatMap(g => g.items).find(i => i.id === activeTab);
+
   const getThumbnailUrl = (imageUrlStr: string) => {
     try {
       const parsed = JSON.parse(imageUrlStr);
@@ -687,7 +911,7 @@ export default function Admin() {
   };
 
   return (
-    <div className="animate-fade-in mx-auto relative px-4 py-6 md:p-8" style={{ width: '100%' }}>
+    <div className="animate-fade-in" style={{ width: '100%' }}>
       
       {/* MODALS */}
       {editingFrame && (
@@ -959,42 +1183,415 @@ export default function Admin() {
         </div>
       )}
 
-      <div className="tool-header text-center mb-8 md:mb-10 mt-4 md:mt-0">
-        <h1 className="text-gradient text-2xl md:text-3xl mb-2 uppercase">
-          Bảng Điều Khiển Quản Trị
-        </h1>
-        <p className="text-secondary text-sm md:text-base">Quản lý hệ thống RCHG Studio, người dùng và khung hình.</p>
-      </div>
+      {/* Mobile Drawer Backdrop */}
+      <div
+        className={`admin-drawer-backdrop ${mobileDrawerOpen ? 'open' : ''}`}
+        onClick={() => setMobileDrawerOpen(false)}
+      />
 
-      <div className="glass-card" style={{ padding: '0', overflow: 'hidden' }}>
-        {/* Tabs Header */}
-        <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', background: 'var(--bg-secondary)', overflowX: 'auto', whiteSpace: 'nowrap' }}>
-          {[
-            { id: 'frames', label: 'Quản Lý Khung Hình' },
-            { id: 'users', label: 'Quản Lý Tài Khoản' },
-            { id: 'orders', label: 'Quản Lý Gia Hạn & Chuyển Khoản' },
-            { id: 'urls', label: 'Quản Lý Link Rút Gọn' },
-            { id: 'settings', label: 'Cấu Hình Hệ Thống' }
-          ].map(tab => (
+      <div className="admin-shell">
+        {/* SliderMenu Sidebar */}
+        <aside className={`admin-sidebar ${sidebarCollapsed ? 'collapsed' : ''} ${mobileDrawerOpen ? 'mobile-open' : ''}`}>
+          <div className="admin-sidebar-header">
+            <div className="admin-brand">
+              <div className="admin-brand-icon">
+                <ShieldCheck size={20} />
+              </div>
+              <div className="admin-brand-text">
+                <span className="admin-brand-title">RCHG Admin</span>
+                <span className="admin-brand-sub">Workspace Console</span>
+              </div>
+            </div>
+
             <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              style={{
-                flex: '0 0 auto', padding: '1rem 1.5rem', fontWeight: 600, fontSize: '0.875rem', cursor: 'pointer',
-                border: 'none', outline: 'none', background: 'transparent',
-                borderBottom: activeTab === tab.id ? '3px solid var(--primary)' : '3px solid transparent',
-                color: activeTab === tab.id ? 'var(--primary)' : 'var(--text-secondary)',
-                transition: 'all 0.2s'
-              }}
+              type="button"
+              className="admin-collapse-btn desktop-only"
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              title={sidebarCollapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
             >
-              {tab.label}
+              {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
             </button>
-          ))}
-        </div>
 
-        {/* Tab Content */}
-        <div style={{ padding: '1.5rem 2rem' }}>
-          
+            <button
+              type="button"
+              className="admin-collapse-btn"
+              style={{ display: mobileDrawerOpen ? 'flex' : 'none' }}
+              onClick={() => setMobileDrawerOpen(false)}
+              title="Đóng menu"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <nav className="admin-sidebar-scroll" aria-label="Menu quản trị">
+            {ADMIN_MENU_GROUPS.map((group) => (
+              <div key={group.groupTitle} className="admin-nav-group">
+                <div className="admin-nav-group-title" title={group.groupTitle}>
+                  {sidebarCollapsed ? '•••' : group.groupTitle}
+                </div>
+                {group.items.map((item) => {
+                  const IconComp = item.icon;
+                  const isActive = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => selectMenuTab(item.id)}
+                      className={`admin-nav-item ${isActive ? 'active' : ''}`}
+                      title={item.label}
+                    >
+                      <span className="admin-nav-item-left">
+                        <IconComp size={18} style={{ flexShrink: 0 }} />
+                        <span className="admin-nav-label">{item.label}</span>
+                      </span>
+                      {item.badge !== null && item.badge !== undefined && (
+                        <span className={`admin-nav-badge ${(item as any).alert ? 'alert' : ''}`}>
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </nav>
+        </aside>
+
+        {/* Main Workspace */}
+        <div className="admin-workspace">
+          {/* Topbar */}
+          <div className="admin-topbar">
+            <div className="admin-topbar-left">
+              <button
+                type="button"
+                className="admin-mobile-menu-btn"
+                onClick={() => setMobileDrawerOpen(true)}
+                aria-label="Mở menu quản trị"
+              >
+                <Menu size={20} />
+              </button>
+              <div>
+                <h1 className="admin-page-title">{currentMenuMeta?.label || 'Bảng Điều Khiển Quản Trị'}</h1>
+                <p className="admin-page-subtitle">
+                  {USER_APP_KEYS.includes(activeTab as UserAppKey)
+                    ? USER_APP_META[activeTab as UserAppKey].subtitle
+                    : 'Quản lý hệ thống RCHG Studio, người dùng và dữ liệu ứng dụng'}
+                </p>
+              </div>
+            </div>
+
+            {USER_APP_KEYS.includes(activeTab as UserAppKey) && (
+              <Link
+                to={USER_APP_META[activeTab as UserAppKey].appRoute}
+                className="btn btn-primary"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', padding: '0.5rem 1rem', fontSize: '0.85rem', textDecoration: 'none' }}
+              >
+                <ExternalLink size={15} /> {USER_APP_META[activeTab as UserAppKey].appLabel}
+              </Link>
+            )}
+            {activeTab === 'frames' && (
+              <Link
+                to="/tao-khung"
+                className="btn btn-primary"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', padding: '0.5rem 1rem', fontSize: '0.85rem', textDecoration: 'none' }}
+              >
+                <ExternalLink size={15} /> Mở Tạo Khung Hình
+              </Link>
+            )}
+            {activeTab === 'urls' && (
+              <Link
+                to="/qr-link"
+                className="btn btn-primary"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', padding: '0.5rem 1rem', fontSize: '0.85rem', textDecoration: 'none' }}
+              >
+                <ExternalLink size={15} /> Mở Rút Gọn Link & QR
+              </Link>
+            )}
+          </div>
+
+          <div className="admin-content-area">
+            <div className="glass-card" style={{ padding: '1.5rem 1.75rem', borderRadius: '18px' }}>
+
+          {/* TAB: OVERVIEW */}
+          {activeTab === 'overview' && (
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
+                <div>
+                  <h2 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+                    Trung tâm Dữ liệu & Ứng dụng Người dùng
+                  </h2>
+                  <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
+                    Nhấp vào từng thẻ để truy cập nhanh và quản lý dữ liệu theo từng người dùng.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={fetchOverview}
+                  disabled={loadingOverview}
+                  className="btn"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', background: 'var(--bg-primary)', border: '1px solid var(--border)', color: 'var(--text-primary)', padding: '0.5rem 1rem', borderRadius: '999px', fontSize: '0.85rem', fontWeight: 600 }}
+                >
+                  <RefreshCw size={15} className={loadingOverview ? 'animate-spin' : ''} /> Làm mới số liệu
+                </button>
+              </div>
+
+              <div className="m3-kpi-grid">
+                {[
+                  { tab: 'users', label: 'Tài Khoản Người Dùng', value: overviewStats?.usersCount ?? 0, sub: 'Quản lý phân quyền & hạn dùng', icon: Users, bg: '#e8f0fe', color: '#1a73e8' },
+                  { tab: 'orders', label: 'Đơn Chờ Duyệt', value: overviewStats?.ordersPendingCount ?? 0, sub: 'Gia hạn & chuyển khoản', icon: CreditCard, bg: '#fef3c7', color: '#d97706' },
+                  { tab: 'frames', label: 'Khung Hình', value: overviewStats?.framesCount ?? 0, sub: 'Dữ liệu ghép khung ảnh', icon: Image, bg: '#fce7f3', color: '#db2777' },
+                  { tab: 'quizzes', label: 'Đề Thi Trắc Nghiệm', value: overviewStats?.quizzesCount ?? 0, sub: `${overviewStats?.quizSubmissionsCount ?? 0} bài đã nộp`, icon: FileQuestion, bg: '#ede9fe', color: '#7c3aed' },
+                  { tab: 'syllabuses', label: 'Đề Cương AI', value: overviewStats?.syllabusesCount ?? 0, sub: 'Môn học & ma trận đề thi', icon: BookOpen, bg: '#dcfce7', color: '#16a34a' },
+                  { tab: 'attendance', label: 'Phiên Điểm Danh QR', value: overviewStats?.attendanceCount ?? 0, sub: `${overviewStats?.attendanceRecordsCount ?? 0} lượt check-in`, icon: QrCode, bg: '#e0f2fe', color: '#0284c7' },
+                  { tab: 'leaderboards', label: 'Bảng Vinh Danh', value: overviewStats?.leaderboardsCount ?? 0, sub: `${overviewStats?.studentsCount ?? 0} học viên tích điểm`, icon: Trophy, bg: '#ffedd5', color: '#ea580c' },
+                  { tab: 'battles', label: 'Đấu Trường Live', value: overviewStats?.battlesCount ?? 0, sub: 'Phòng thi đấu trực tiếp', icon: Swords, bg: '#fee2e2', color: '#dc2626' },
+                  { tab: 'pdfchats', label: 'Hỏi Đáp PDF AI', value: overviewStats?.pdfChatsCount ?? 0, sub: 'Phiên phân tích tài liệu', icon: MessageSquareText, bg: '#f3e8ff', color: '#9333ea' },
+                  { tab: 'qarooms', label: 'Bức Tường Q&A', value: overviewStats?.qaRoomsCount ?? 0, sub: 'Phòng hỏi đáp ẩn danh', icon: MessagesSquare, bg: '#ccfbf1', color: '#0d9488' },
+                  { tab: 'urls', label: 'Link Rút Gọn', value: overviewStats?.urlsCount ?? 0, sub: 'Liên kết & QR rút gọn', icon: Link2, bg: '#f1f5f9', color: '#475569' },
+                ].map(card => {
+                  const IconComp = card.icon;
+                  return (
+                    <div
+                      key={card.tab}
+                      className="m3-kpi-card"
+                      onClick={() => selectMenuTab(card.tab)}
+                    >
+                      <div>
+                        <div className="m3-kpi-value">{card.value}</div>
+                        <div className="m3-kpi-label">{card.label}</div>
+                        <div className="m3-kpi-sub">{card.sub}</div>
+                      </div>
+                      <div className="m3-kpi-icon" style={{ background: card.bg, color: card.color }}>
+                        <IconComp size={22} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* TABS: USER DATA APPS (quizzes, syllabuses, attendance, leaderboards, battles, pdfchats, qarooms) */}
+          {USER_APP_KEYS.includes(activeTab as UserAppKey) && (() => {
+            const appKey = activeTab as UserAppKey;
+            const meta = USER_APP_META[appKey];
+            return (
+              <div>
+                <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+                  <h2 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+                    {meta.title} ({filteredAppRecords.length})
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => fetchUserAppRecords(appKey, appUserFilter)}
+                    className="btn"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', background: 'var(--bg-primary)', border: '1px solid var(--border)', color: 'var(--text-primary)', padding: '0.5rem 1rem', borderRadius: '0.5rem', fontSize: '0.85rem' }}
+                  >
+                    <RefreshCw size={15} /> Tải lại
+                  </button>
+                </div>
+
+                {/* Bộ lọc theo Người dùng & Từ khóa */}
+                <div className="flex flex-col md:flex-row gap-3 mb-6">
+                  <input
+                    type="text"
+                    placeholder="Tìm kiếm tên, mã PIN, môn học, email chủ sở hữu..."
+                    value={appSearchQuery}
+                    onChange={e => { setAppSearchQuery(e.target.value); setAppPage(1); }}
+                    className="input flex-1 min-w-[240px]"
+                  />
+                  {meta.hasUserOwner && (
+                    <select
+                      value={appUserFilter}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setAppUserFilter(val);
+                        setAppPage(1);
+                        fetchUserAppRecords(appKey, val);
+                      }}
+                      className="input min-w-[240px]"
+                    >
+                      <option value="all">Tất cả người dùng ({users.length})</option>
+                      {users.map((u: any) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name ? `${u.name} (${u.email})` : u.email}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                {loadingAppRecords ? (
+                  <p style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--text-secondary)' }}>Đang tải dữ liệu...</p>
+                ) : filteredAppRecords.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--text-secondary)', border: '1px dashed var(--border)', borderRadius: '12px' }}>
+                    Không tìm thấy dữ liệu nào phù hợp.
+                  </div>
+                ) : (
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.875rem' }}>
+                      <thead>
+                        <tr style={{ borderBottom: '1px solid var(--border)', color: 'var(--text-secondary)' }}>
+                          <th style={{ padding: '0.75rem' }}>Tên / Tiêu đề</th>
+                          {meta.hasUserOwner && <th style={{ padding: '0.75rem' }}>Người tạo (User)</th>}
+                          <th style={{ padding: '0.75rem' }}>Thông tin chi tiết</th>
+                          {meta.hasToggleOpen && <th style={{ padding: '0.75rem' }}>Trạng thái</th>}
+                          <th style={{ padding: '0.75rem' }}>Ngày tạo</th>
+                          <th style={{ padding: '0.75rem', textAlign: 'right' }}>Thao tác</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {paginatedAppRecords.map((item: any) => {
+                          const displayTitle = item.title || item.name || item.fileName || item.id;
+                          return (
+                            <tr key={item.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                              <td style={{ padding: '0.75rem', fontWeight: 600, color: 'var(--text-primary)', maxWidth: '280px' }}>
+                                <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={displayTitle}>
+                                  {displayTitle}
+                                </div>
+                                {(item.code || item.pinCode) && (
+                                  <span style={{ display: 'inline-block', marginTop: '0.2rem', fontSize: '0.72rem', fontFamily: 'monospace', padding: '0.1rem 0.45rem', borderRadius: '4px', background: 'rgba(26,115,232,0.1)', color: '#1a73e8', fontWeight: 700 }}>
+                                    Mã: {item.code || item.pinCode}
+                                  </span>
+                                )}
+                              </td>
+
+                              {meta.hasUserOwner && (
+                                <td style={{ padding: '0.75rem', color: 'var(--text-secondary)' }}>
+                                  {item.ownerEmail ? (
+                                    <div>
+                                      <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: '0.825rem' }}>{item.ownerName || 'Chưa đặt tên'}</div>
+                                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{item.ownerEmail}</div>
+                                    </div>
+                                  ) : (
+                                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{item.userId || 'Khách / Ẩn danh'}</span>
+                                  )}
+                                </td>
+                              )}
+
+                              <td style={{ padding: '0.75rem', color: 'var(--text-secondary)', fontSize: '0.8125rem' }}>
+                                {appKey === 'quizzes' && (
+                                  <span>{item.subject ? `${item.subject} • ` : ''}{item.questionCount} câu • <strong>{item.submissionCount}</strong> bài nộp</span>
+                                )}
+                                {appKey === 'syllabuses' && (
+                                  <span>{item.schoolName || item.departmentName || 'Đề cương'} • <strong>{item.chapterCount}</strong> chương</span>
+                                )}
+                                {appKey === 'attendance' && (
+                                  <span>{item.className ? `Lớp ${item.className} • ` : ''}<strong>{item.recordCount}</strong> lượt điểm danh</span>
+                                )}
+                                {appKey === 'leaderboards' && (
+                                  <span>{item.className ? `Lớp ${item.className} • ` : ''}<strong>{item.studentCount}</strong> học viên</span>
+                                )}
+                                {appKey === 'battles' && (
+                                  <span>{item.status} • {item.questionCount} câu • <strong>{item.playerCount}</strong> người chơi</span>
+                                )}
+                                {appKey === 'pdfchats' && (
+                                  <span>{item.pageCount} trang • {(Number(item.fileSize || 0) / 1024).toFixed(0)} KB • <strong>{item.messageCount}</strong> tin nhắn</span>
+                                )}
+                                {appKey === 'qarooms' && (
+                                  <span>{item.subject || ''} {item.teacherName ? `(${item.teacherName})` : ''} • <strong>{item.questionCount}</strong> câu hỏi</span>
+                                )}
+                              </td>
+
+                              {meta.hasToggleOpen && (
+                                <td style={{ padding: '0.75rem' }}>
+                                  <span style={{
+                                    padding: '0.2rem 0.55rem',
+                                    borderRadius: '999px',
+                                    fontSize: '0.72rem',
+                                    fontWeight: 700,
+                                    background: item.isOpen ? '#dcfce7' : '#fee2e2',
+                                    color: item.isOpen ? '#15803d' : '#b91c1c'
+                                  }}>
+                                    {item.isOpen ? 'Đang mở' : 'Đã đóng'}
+                                  </span>
+                                </td>
+                              )}
+
+                              <td style={{ padding: '0.75rem', color: 'var(--text-secondary)', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
+                                {item.createdAt ? new Date(item.createdAt).toLocaleDateString('vi-VN') : '--'}
+                              </td>
+
+                              <td style={{ padding: '0.75rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                <div style={{ display: 'inline-flex', gap: '0.45rem', alignItems: 'center' }}>
+                                  {meta.hasToggleOpen && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleAppOpen(appKey, item)}
+                                      style={{
+                                        padding: '0.35rem 0.6rem',
+                                        borderRadius: '0.4rem',
+                                        border: '1px solid var(--border)',
+                                        background: 'var(--bg-primary)',
+                                        color: 'var(--text-primary)',
+                                        cursor: 'pointer',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.25rem',
+                                        fontSize: '0.75rem'
+                                      }}
+                                      title={item.isOpen ? 'Tạm đóng' : 'Mở lại'}
+                                    >
+                                      {item.isOpen ? <Lock size={13} /> : <Unlock size={13} />}
+                                      {item.isOpen ? 'Đóng' : 'Mở'}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteAppRecord(appKey, item.id, displayTitle)}
+                                    style={{
+                                      padding: '0.35rem 0.6rem',
+                                      borderRadius: '0.4rem',
+                                      background: '#fee2e2',
+                                      color: '#dc2626',
+                                      border: 'none',
+                                      cursor: 'pointer',
+                                      display: 'inline-flex',
+                                      alignItems: 'center'
+                                    }}
+                                    title="Xóa bản ghi"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+
+                    {totalAppPages > 1 && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+                        <span style={{ fontSize: '0.825rem', color: 'var(--text-secondary)' }}>
+                          Trang {appPage} / {totalAppPages} (Tổng {filteredAppRecords.length} bản ghi)
+                        </span>
+                        <div style={{ display: 'flex', gap: '0.4rem' }}>
+                          <button
+                            type="button"
+                            disabled={appPage === 1}
+                            onClick={() => setAppPage(p => Math.max(1, p - 1))}
+                            className="btn btn-outline btn-xs"
+                          >
+                            <ChevronLeft size={14} /> Trước
+                          </button>
+                          <button
+                            type="button"
+                            disabled={appPage === totalAppPages}
+                            onClick={() => setAppPage(p => Math.min(totalAppPages, p + 1))}
+                            className="btn btn-outline btn-xs"
+                          >
+                            Sau <ChevronRight size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {/* TAB: FRAMES */}
           {activeTab === 'frames' && (
             <div>
@@ -2358,5 +2955,7 @@ export default function Admin() {
         </div>
       </div>
     </div>
+  </div>
+</div>
   );
 }
