@@ -60,7 +60,8 @@ import {
   Monitor,
   DownloadCloud,
   Building2,
-  Share2
+  Share2,
+  FolderUp
 } from 'lucide-react';
 import InstallAppModal, { type InstallTabType } from '../components/InstallAppModal';
 import ShareModal, { type SharePayload } from '../components/ShareModal';
@@ -518,6 +519,13 @@ const edTechTools = [
     icon: <Timer size={24} />,
     title: 'Đồng Hồ Hoạt Động & Chuông Bấm Đấu Trí',
     desc: 'Đồng hồ đếm ngược thảo luận nhóm, thi tình huống tia chớp và chuông bấm (Buzzer) giành quyền trả lời thời gian thực.'
+  },
+  {
+    path: '/nop-bai-thuc-hanh',
+    icon: <FolderUp size={24} color="#2563eb" />,
+    title: '📤 Nộp Bài Thực Hành Sinh Viên',
+    desc: 'Cổng thu bài tập, sản phẩm thực hành cá nhân/nhóm. Tự động lưu trữ theo thư mục trên Google Drive, xem trước trực tuyến, lọc thông minh và tải nén .zip.',
+    isHot: true
   },
   {
     path: '/buc-tuong-cau-hoi',

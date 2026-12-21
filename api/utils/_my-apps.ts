@@ -17,7 +17,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         userLeaderboards,
         battlesCount,
         pdfChatsCount,
-        urlsCount
+        urlsCount,
+        userPractices
       ] = await Promise.all([
         prisma.frame.count({ where: { userId } }),
         prisma.quizPackage.findMany({ where: { userId }, select: { id: true } }),
@@ -32,7 +33,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }),
         prisma.liveBattleRoom.count({ where: { userId } }),
         prisma.pdfChatSession.count({ where: { userId } }),
-        prisma.urls.count({ where: { user_id: userId } })
+        prisma.urls.count({ where: { user_id: userId } }),
+        prisma.practiceAssignment.findMany({
+          where: { userId },
+          select: { _count: { select: { submissions: true } } }
+        })
       ]);
 
       const quizIds = userQuizzes.map(q => q.id);
@@ -42,6 +47,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       const attendanceRecordsCount = userAttendance.reduce((sum, s) => sum + s._count.records, 0);
       const studentsCount = userLeaderboards.reduce((sum, g) => sum + g._count.students, 0);
+      const practiceSubmissionsCount = userPractices.reduce((sum, p) => sum + p._count.submissions, 0);
 
       return res.status(200).json({
         framesCount,
@@ -54,7 +60,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         studentsCount,
         battlesCount,
         pdfChatsCount,
-        urlsCount
+        urlsCount,
+        practicesCount: userPractices.length,
+        practiceSubmissionsCount
       });
     }
 
@@ -163,6 +171,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(200).json(rows);
       }
 
+      if (app === 'practices') {
+        const rows = await prisma.practiceAssignment.findMany({
+          where: { userId },
+          include: { _count: { select: { submissions: true } } },
+          orderBy: { createdAt: 'desc' }
+        });
+        return res.status(200).json(rows.map(r => ({
+          id: r.id,
+          title: r.title,
+          code: r.shareCode,
+          className: r.className,
+          isOpen: r.isOpen,
+          submissionCount: r._count.submissions,
+          createdAt: r.createdAt
+        })));
+      }
+
       return res.status(400).json({ message: 'Ứng dụng không hợp lệ' });
     }
 
@@ -192,6 +217,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const existing = await prisma.urls.findUnique({ where: { id: numId }, select: { user_id: true } });
         if (!existing || existing.user_id !== userId) return res.status(403).json({ message: 'Không có quyền thao tác' });
         const updated = await prisma.urls.update({ where: { id: numId }, data: { is_active: isOpen } });
+        return res.status(200).json(updated);
+      }
+
+      if (app === 'practices') {
+        const existing = await prisma.practiceAssignment.findUnique({ where: { id }, select: { userId: true } });
+        if (!existing || existing.userId !== userId) return res.status(403).json({ message: 'Không có quyền thao tác' });
+        const updated = await prisma.practiceAssignment.update({ where: { id }, data: { isOpen } });
         return res.status(200).json(updated);
       }
 
@@ -252,6 +284,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (!existing || existing.user_id !== userId) return res.status(403).json({ message: 'Không có quyền xóa' });
         await prisma.urls.delete({ where: { id: numId } });
         return res.status(200).json({ message: 'Đã xóa link rút gọn' });
+      }
+
+      if (app === 'practices') {
+        const existing = await prisma.practiceAssignment.findUnique({ where: { id }, select: { userId: true } });
+        if (!existing || existing.userId !== userId) return res.status(403).json({ message: 'Không có quyền xóa' });
+        await prisma.practiceAssignment.delete({ where: { id } });
+        return res.status(200).json({ message: 'Đã xóa đợt nộp bài thực hành' });
       }
 
       return res.status(400).json({ message: 'Ứng dụng không hợp lệ' });

@@ -94,6 +94,16 @@ export const ALL_TOOLS: ToolItem[] = [
     changefreq: 'weekly'
   },
   {
+    path: '/nop-bai-thuc-hanh',
+    title: '📤 Nộp Bài Thực Hành Sinh Viên (Google Drive)',
+    desc: 'Tạo cổng nộp bài tập, sản phẩm thực hành cá nhân hoặc theo nhóm cho sinh viên. Tự động lưu trữ vào thư mục riêng trên Google Drive, xem trước file và tải nén .zip.',
+    category: 'edtech',
+    isHot: true,
+    keywords: ['nộp bài thực hành', 'thu bài sinh viên', 'nộp bài tập nhóm', 'lưu trữ google drive', 'tải bài tập zip', 'quản lý bài nộp sinh viên'],
+    priority: 0.95,
+    changefreq: 'weekly'
+  },
+  {
     path: '/tro-choi-giang-day',
     title: '🎮 Trò Chơi Giảng Dạy & Hoạt Náo Lớp Học (Classroom Games)',
     desc: 'Tổ chức minigame khởi động bài học và củng cố kiến thức: Hộp quà bí mật (Lucky Boxes), Lật hình ghép đôi (Memory Match) và Giải mã đảo chữ (Word Scramble) tích hợp tính điểm theo đội và xuất nhúng LMS.',

@@ -367,3 +367,56 @@ model PdfChatSession {
 
   @@index([userId, createdAt])
 }
+
+// ==========================================
+// MODULE 5: NỘP BÀI THỰC HÀNH (PRACTICE SUBMISSIONS)
+// ==========================================
+
+model PracticeAssignment {
+  id                 String               @id @default(cuid())
+  userId             String               // Tài khoản quản lý / giảng viên
+  shareCode          String               @unique // Mã chia sẻ cho sinh viên (VD: NB83K2)
+  title              String               // Tên đợt nộp bài / môn học
+  className          String?              // Lớp gợi ý (nếu có)
+  description        String?              @db.Text
+  driveFolderId      String?              // ID thư mục trên Google Drive
+  isOpen             Boolean              @default(true)
+  allowMultipleFiles Boolean              @default(true)
+  maxFileSizeMb      Int                  @default(25)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  submissions        PracticeSubmission[]
+
+  @@index([userId, createdAt])
+}
+
+model PracticeSubmission {
+  id            String                   @id @default(cuid())
+  assignmentId  String
+  assignment    PracticeAssignment       @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  userId        String                   // Chủ sở hữu đợt nộp bài
+  studentName   String                   // Họ và tên sinh viên nộp
+  className     String                   // Lớp của sinh viên
+  submitType    String                   @default("INDIVIDUAL") // INDIVIDUAL | GROUP
+  groupMembers  String?                  @db.Text // JSON array string ["Nguyễn Văn A", ...]
+  description   String?                  @db.Text // Mô tả ngắn về nội dung
+  files         PracticeSubmissionFile[]
+  createdAt     DateTime                 @default(now())
+
+  @@index([assignmentId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model PracticeSubmissionFile {
+  id           String             @id @default(cuid())
+  submissionId String
+  submission   PracticeSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  fileName     String
+  mimeType     String
+  fileSize     Int                @default(0)
+  driveFileId  String
+  driveViewUrl String
+  createdAt    DateTime           @default(now())
+
+  @@index([submissionId])
+}

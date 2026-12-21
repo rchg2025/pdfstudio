@@ -497,7 +497,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         studentsCount,
         battlesCount,
         pdfChatsCount,
-        qaRoomsCount
+        qaRoomsCount,
+        practicesCount,
+        practiceSubmissionsCount
       ] = await Promise.all([
         prisma.user.count(),
         prisma.subscriptionOrder.count({ where: { status: 'PENDING' } }),
@@ -512,7 +514,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         prisma.studentScore.count(),
         prisma.liveBattleRoom.count(),
         prisma.pdfChatSession.count(),
-        prisma.qaRoom.count()
+        prisma.qaRoom.count(),
+        prisma.practiceAssignment.count(),
+        prisma.practiceSubmission.count()
       ]);
 
       return res.status(200).json({
@@ -529,7 +533,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         studentsCount,
         battlesCount,
         pdfChatsCount,
-        qaRoomsCount
+        qaRoomsCount,
+        practicesCount,
+        practiceSubmissionsCount
       });
     }
 
@@ -702,6 +708,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           return res.status(200).json(mapped);
         }
 
+        if (app === 'practices') {
+          const rows = await prisma.practiceAssignment.findMany({
+            where: filterUserId ? { userId: filterUserId } : {},
+            include: { _count: { select: { submissions: true } } },
+            orderBy: { createdAt: 'desc' }
+          });
+          const mapped = rows.map(r => ({
+            id: r.id,
+            userId: r.userId,
+            title: r.title,
+            code: r.shareCode,
+            className: r.className,
+            isOpen: r.isOpen,
+            submissionCount: r._count.submissions,
+            createdAt: r.createdAt
+          }));
+          return res.status(200).json(attachOwner(mapped));
+        }
+
         return res.status(400).json({ message: 'Ứng dụng không hợp lệ' });
       }
 
@@ -720,6 +745,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
         if (app === 'qarooms') {
           const updated = await prisma.qaRoom.update({ where: { id }, data: { isOpen } });
+          return res.status(200).json(updated);
+        }
+        if (app === 'practices') {
+          const updated = await prisma.practiceAssignment.update({ where: { id }, data: { isOpen } });
           return res.status(200).json(updated);
         }
         return res.status(400).json({ message: 'Ứng dụng không hỗ trợ cập nhật trạng thái' });
@@ -757,6 +786,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (app === 'qarooms') {
           await prisma.qaRoom.delete({ where: { id } });
           return res.status(200).json({ message: 'Đã xóa phòng hỏi đáp Q&A' });
+        }
+        if (app === 'practices') {
+          await prisma.practiceAssignment.delete({ where: { id } });
+          return res.status(200).json({ message: 'Đã xóa đợt nộp bài thực hành' });
         }
 
         return res.status(400).json({ message: 'Ứng dụng không hợp lệ' });

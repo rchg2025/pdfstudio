@@ -8,7 +8,7 @@ import {
   FileArchive, Images, Stamp, ShieldCheck, Wand2, Crop, Maximize,
   Eraser, RefreshCw, Video, Scissors, Music, Volume2, Link as LinkIcon,
   HardDrive, Type, Compass, Grid, Award, Clock, MessageSquare, Calculator, FileSearch, Gamepad2, Share2,
-  LayoutDashboard, LogOut
+  LayoutDashboard, LogOut, FolderUp
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import SubscriptionModal from './SubscriptionModal';
@@ -84,6 +84,7 @@ const MEGA_MENU_GROUPS: MegaMenuGroup[] = [
         items: [
           { to: '/dau-truong-live', label: 'Đấu Trường Live', desc: 'Kahoot đố vui trực tiếp, máy chiếu', badge: 'HOT', badgeColor: '#ef4444', icon: <Sparkles size={16} /> },
           { to: '/quan-ly-diem-danh', label: 'Điểm Danh QR Động', desc: 'Chống gian lận, GPS & đổi mã 8s', badge: 'MỚI', badgeColor: '#10b981', icon: <QrCode size={16} /> },
+          { to: '/nop-bai-thuc-hanh', label: 'Nộp Bài Thực Hành', desc: 'Thu bài cá nhân/nhóm lưu Drive & nén ZIP', badge: 'MỚI', badgeColor: '#2563eb', icon: <FolderUp size={16} /> },
           { to: '/bang-vinh-danh', label: 'Bảng Vinh Danh', desc: 'Tích điểm, Top 1-2-3, Huy hiệu', icon: <Trophy size={16} /> },
           { to: '/quan-ly-thi-trac-nghiem', label: 'Thi Trắc Nghiệm', desc: 'Tự luận, thực hành, xuất LMS', icon: <FileCheck2 size={16} /> },
           { to: '/buc-tuong-cau-hoi', label: 'Bức Tường Câu Hỏi (Q&A)', desc: 'Hỏi đáp ẩn danh & bình chọn trực tiếp', icon: <MessageSquare size={16} /> },

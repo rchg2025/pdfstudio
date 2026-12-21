@@ -6,6 +6,7 @@ import Layout from './components/Layout';
 import Home from './pages/Home';
 import GoogleAuthProviderWrapper from './components/GoogleAuthProviderWrapper';
 import SeoHeadManager from './components/SeoHeadManager';
+import AuthGate from './components/AuthGate';
 
 // Lazy load heavy components
 const PdfEditor = React.lazy(() => import('./pages/PdfEditor'));
@@ -58,6 +59,8 @@ const AiLessonSlideStudio = React.lazy(() => import('./pages/AiLessonSlideStudio
 const IdPhotoStudio = React.lazy(() => import('./pages/IdPhotoStudio'));
 const AttendanceManager = React.lazy(() => import('./pages/AttendanceManager'));
 const AttendanceCheckIn = React.lazy(() => import('./pages/AttendanceCheckIn'));
+const PracticeSubmissionManager = React.lazy(() => import('./pages/PracticeSubmissionManager'));
+const PracticeSubmit = React.lazy(() => import('./pages/PracticeSubmit'));
 const LeaderboardManager = React.lazy(() => import('./pages/LeaderboardManager'));
 const LiveBattleHost = React.lazy(() => import('./pages/LiveBattleHost'));
 const LiveBattlePlayer = React.lazy(() => import('./pages/LiveBattlePlayer'));
@@ -324,6 +327,17 @@ function App() {
             } />
             <Route path="quan-ly-diem-danh" element={
               <Suspense fallback={<FallbackLoader />}><AttendanceManager /></Suspense>
+            } />
+            <Route path="nop-bai-thuc-hanh" element={
+              <AuthGate featureTitle="Quản Lý Nộp Bài Thực Hành" returnUrl="/nop-bai-thuc-hanh">
+                <Suspense fallback={<FallbackLoader />}><PracticeSubmissionManager /></Suspense>
+              </AuthGate>
+            } />
+            <Route path="nop-bai" element={
+              <Suspense fallback={<FallbackLoader />}><PracticeSubmit /></Suspense>
+            } />
+            <Route path="nop-bai/:code" element={
+              <Suspense fallback={<FallbackLoader />}><PracticeSubmit /></Suspense>
             } />
             <Route path="bang-vinh-danh" element={
               <Suspense fallback={<FallbackLoader />}><LeaderboardManager /></Suspense>

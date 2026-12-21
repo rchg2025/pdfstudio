@@ -15,6 +15,7 @@ async function deleteUserAndRelatedData(userId: string) {
     prisma.leaderboardGroup.deleteMany({ where: { userId } }),
     prisma.liveBattleRoom.deleteMany({ where: { userId } }),
     prisma.pdfChatSession.deleteMany({ where: { userId } }),
+    prisma.practiceAssignment.deleteMany({ where: { userId } }),
     prisma.setting.deleteMany({ where: { key: { startsWith: `warn_email_${userId}_` } } }),
     prisma.user.delete({ where: { id: userId } }),
   ]);

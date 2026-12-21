@@ -27,6 +27,7 @@ import attendanceHandler from './api/attendance.js';
 import liveBattleHandler from './api/live-battle.js';
 import pdfChatHandler from './api/pdf-chat.js';
 import mediaDownloadHandler from './api/media-download.js';
+import practiceSubmissionsHandler from './api/practice-submissions.js';
 import { prisma } from './api/_lib/prisma.js';
 import { resolveShortlinkRedirect } from './api/_lib/shortlink.js';
 
@@ -115,6 +116,9 @@ app.all('/api/pdf-chat', adaptVercelHandler(pdfChatHandler));
 
 // Media Downloader API (Tải Video & Âm thanh Youtube, TikTok, Facebook, Instagram...)
 app.all('/api/media-download', adaptVercelHandler(mediaDownloadHandler));
+
+// Practice Submissions API (Nộp bài thực hành sinh viên -> Google Drive)
+app.all('/api/practice-submissions', adaptVercelHandler(practiceSubmissionsHandler));
 
 // Sitemaps XML Route (Tự động phục vụ file sitemap.xml cập nhật mới nhất cho Googlebot)
 app.get('/sitemap.xml', (_req, res) => {
