@@ -135,6 +135,7 @@ const PracticeSubmissionManager: React.FC = () => {
   const [newTitle, setNewTitle] = useState('');
   const [newClass, setNewClass] = useState('');
   const [newDesc, setNewDesc] = useState('');
+  const [newMaxSizeMb, setNewMaxSizeMb] = useState<number>(100);
   const [creating, setCreating] = useState(false);
 
   // QR modal
@@ -238,6 +239,7 @@ const PracticeSubmissionManager: React.FC = () => {
           title: newTitle.trim(),
           className: newClass.trim(),
           description: newDesc.trim(),
+          maxFileSizeMb: newMaxSizeMb,
         }),
       });
       const data = await res.json();
@@ -780,6 +782,21 @@ const PracticeSubmissionManager: React.FC = () => {
                   value={newDesc}
                   onChange={(e) => setNewDesc(e.target.value)}
                 />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '0.35rem' }}>
+                  Giới hạn dung lượng mỗi tệp
+                </label>
+                <select
+                  className="psm-select"
+                  style={{ width: '100%' }}
+                  value={newMaxSizeMb}
+                  onChange={(e) => setNewMaxSizeMb(Number(e.target.value))}
+                >
+                  <option value={25}>25 MB / tệp</option>
+                  <option value={50}>50 MB / tệp</option>
+                  <option value={100}>100 MB / tệp (Khuyên dùng)</option>
+                </select>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '0.4rem' }}>
                 <button type="button" className="btn btn-secondary" onClick={() => setCreateOpen(false)}>

@@ -197,7 +197,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         if (!buffer.length) continue;
 
-        const maxBytes = (assignment.maxFileSizeMb || 25) * 1024 * 1024;
+        const maxBytes = (assignment.maxFileSizeMb || 100) * 1024 * 1024;
         if (buffer.length > maxBytes) {
           return res.status(400).json({
             message: `Tệp "${fileName}" vượt quá dung lượng tối đa ${assignment.maxFileSizeMb}MB.`,
@@ -309,7 +309,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           className: className ? String(className).trim() : null,
           description: description ? String(description).trim() : null,
           allowMultipleFiles: allowMultipleFiles !== false,
-          maxFileSizeMb: Number(maxFileSizeMb) > 0 ? Number(maxFileSizeMb) : 25,
+          maxFileSizeMb: Number(maxFileSizeMb) > 0 ? Number(maxFileSizeMb) : 100,
         },
         include: { _count: { select: { submissions: true } } },
       });

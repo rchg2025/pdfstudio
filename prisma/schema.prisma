@@ -382,7 +382,7 @@ model PracticeAssignment {
   driveFolderId      String?              // ID thư mục trên Google Drive
   isOpen             Boolean              @default(true)
   allowMultipleFiles Boolean              @default(true)
-  maxFileSizeMb      Int                  @default(25)
+  maxFileSizeMb      Int                  @default(100)
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
   submissions        PracticeSubmission[]
