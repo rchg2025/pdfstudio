@@ -4,6 +4,8 @@ import QRCode from 'qrcode';
 import {
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   ExternalLink,
@@ -253,6 +255,12 @@ const PracticeSubmissionManager: React.FC = () => {
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'INDIVIDUAL' | 'GROUP'>('ALL');
   const [dateFilter, setDateFilter] = useState<'ALL' | 'TODAY' | '7DAYS'>('ALL');
 
+  // Pagination state
+  const [assignPage, setAssignPage] = useState(1);
+  const assignPageSize = 6;
+  const [subPage, setSubPage] = useState(1);
+  const [subPageSize, setSubPageSize] = useState(10);
+
   const [selectedSubmissionIds, setSelectedSubmissionIds] = useState<string[]>([]);
   const [zipping, setZipping] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
@@ -411,6 +419,25 @@ const PracticeSubmissionManager: React.FC = () => {
       return true;
     });
   }, [submissions, selectedAssignmentId, classFilter, typeFilter, dateFilter, searchText]);
+
+  // Reset trang bài nộp về 1 khi thay đổi bộ lọc
+  useEffect(() => {
+    setSubPage(1);
+  }, [selectedAssignmentId, classFilter, typeFilter, dateFilter, searchText, subPageSize]);
+
+  const assignTotalPages = Math.max(1, Math.ceil(assignments.length / assignPageSize));
+  const safeAssignPage = Math.min(assignPage, assignTotalPages);
+  const pagedAssignments = useMemo(() => {
+    const start = (safeAssignPage - 1) * assignPageSize;
+    return assignments.slice(start, start + assignPageSize);
+  }, [assignments, safeAssignPage]);
+
+  const subTotalPages = Math.max(1, Math.ceil(filteredSubmissions.length / subPageSize));
+  const safeSubPage = Math.min(subPage, subTotalPages);
+  const pagedSubmissions = useMemo(() => {
+    const start = (safeSubPage - 1) * subPageSize;
+    return filteredSubmissions.slice(start, start + subPageSize);
+  }, [filteredSubmissions, safeSubPage, subPageSize]);
 
   const handleCreateAssignment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -610,6 +637,77 @@ const PracticeSubmissionManager: React.FC = () => {
     </>
   );
 
+  const renderPagination = (
+    currentPage: number,
+    totalPages: number,
+    totalItems: number,
+    pageSize: number,
+    onPageChange: (p: number) => void,
+    unitLabel: string,
+    standalone = false,
+    onPageSizeChange?: (size: number) => void
+  ) => {
+    if (totalItems === 0) return null;
+    const startIdx = (currentPage - 1) * pageSize + 1;
+    const endIdx = Math.min(totalItems, currentPage * pageSize);
+
+    const pageNumbers: number[] = [];
+    const startPage = Math.max(1, currentPage - 2);
+    const endPage = Math.min(totalPages, currentPage + 2);
+    for (let p = startPage; p <= endPage; p++) pageNumbers.push(p);
+
+    return (
+      <div className={`psm-pagination ${standalone ? 'standalone' : ''}`}>
+        <div className="psm-page-info">
+          Hiển thị <strong>{startIdx}–{endIdx}</strong> / <strong>{totalItems}</strong> {unitLabel}
+        </div>
+        <div className="psm-page-controls">
+          {onPageSizeChange && (
+            <select
+              className="psm-select"
+              style={{ width: 'auto', padding: '0.32rem 0.55rem', fontSize: '0.8rem', marginRight: '0.35rem' }}
+              value={pageSize}
+              onChange={(e) => onPageSizeChange(Number(e.target.value))}
+              aria-label="Số dòng mỗi trang"
+            >
+              <option value={10}>10 / trang</option>
+              <option value={20}>20 / trang</option>
+              <option value={50}>50 / trang</option>
+            </select>
+          )}
+          <button
+            type="button"
+            className="psm-page-btn"
+            disabled={currentPage <= 1}
+            onClick={() => onPageChange(currentPage - 1)}
+            aria-label="Trang trước"
+          >
+            <ChevronLeft size={15} />
+          </button>
+          {pageNumbers.map((p) => (
+            <button
+              key={p}
+              type="button"
+              className={`psm-page-btn ${p === currentPage ? 'active' : ''}`}
+              onClick={() => onPageChange(p)}
+            >
+              {p}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="psm-page-btn"
+            disabled={currentPage >= totalPages}
+            onClick={() => onPageChange(currentPage + 1)}
+            aria-label="Trang sau"
+          >
+            <ChevronRight size={15} />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="psm-page">
       <div className="psm-header">
@@ -712,8 +810,9 @@ const PracticeSubmissionManager: React.FC = () => {
           </button>
         </div>
       ) : (
-        <div className="psm-assignments-grid">
-          {assignments.map((item) => {
+        <>
+          <div className="psm-assignments-grid">
+            {pagedAssignments.map((item) => {
             const isSelected = selectedAssignmentId === item.id;
             const shareUrl = `/nop-bai/${item.shareCode}`;
             return (
@@ -775,7 +874,18 @@ const PracticeSubmissionManager: React.FC = () => {
               </div>
             );
           })}
-        </div>
+          </div>
+          {assignments.length > assignPageSize &&
+            renderPagination(
+              safeAssignPage,
+              assignTotalPages,
+              assignments.length,
+              assignPageSize,
+              setAssignPage,
+              'đợt nộp bài',
+              true
+            )}
+        </>
       )}
 
       {/* Bộ lọc tìm kiếm thông minh với Searchable Combobox */}
@@ -880,7 +990,7 @@ const PracticeSubmissionManager: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredSubmissions.map((sub) => {
+                pagedSubmissions.map((sub) => {
                   let members: string[] = [];
                   try {
                     members = sub.groupMembers ? JSON.parse(sub.groupMembers) : [];
@@ -959,6 +1069,16 @@ const PracticeSubmissionManager: React.FC = () => {
             </tbody>
           </table>
         </div>
+        {renderPagination(
+          safeSubPage,
+          subTotalPages,
+          filteredSubmissions.length,
+          subPageSize,
+          setSubPage,
+          'bài nộp',
+          false,
+          setSubPageSize
+        )}
       </div>
 
       {/* Mobile Cards */}
@@ -968,7 +1088,8 @@ const PracticeSubmissionManager: React.FC = () => {
             Chưa có bài nộp nào phù hợp với bộ lọc hiện tại.
           </div>
         ) : (
-          filteredSubmissions.map((sub) => {
+          <>
+            {pagedSubmissions.map((sub) => {
             let members: string[] = [];
             try {
               members = sub.groupMembers ? JSON.parse(sub.groupMembers) : [];
@@ -1028,7 +1149,18 @@ const PracticeSubmissionManager: React.FC = () => {
                 </div>
               </div>
             );
-          })
+          })}
+            {renderPagination(
+              safeSubPage,
+              subTotalPages,
+              filteredSubmissions.length,
+              subPageSize,
+              setSubPage,
+              'bài nộp',
+              true,
+              setSubPageSize
+            )}
+          </>
         )}
       </div>
 
