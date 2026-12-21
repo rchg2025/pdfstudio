@@ -1,15 +1,18 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import QRCode from 'qrcode';
 import {
   Check,
+  ChevronDown,
   Copy,
   Download,
   ExternalLink,
   Eye,
   FileArchive,
   FileText,
+  FolderOpen,
   FolderUp,
+  HardDrive,
   Loader2,
   Lock,
   Plus,
@@ -64,6 +67,13 @@ interface SubmissionItem {
   };
 }
 
+interface ComboOption {
+  value: string;
+  label: string;
+  subLabel?: string;
+  count?: number;
+}
+
 function normalizeVietnamese(str: string): string {
   return (str || '')
     .normalize('NFD')
@@ -107,6 +117,125 @@ function getPreviewKind(file: SubmissionFileItem): 'image' | 'pdf' | 'video' | '
   return 'text';
 }
 
+const SearchableSelect: React.FC<{
+  value: string;
+  onChange: (val: string) => void;
+  options: ComboOption[];
+  placeholder: string;
+  searchPlaceholder?: string;
+}> = ({ value, onChange, options, placeholder, searchPlaceholder = 'Tìm nhanh...' }) => {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      setQuery('');
+      setTimeout(() => inputRef.current?.focus(), 30);
+    }
+  }, [open]);
+
+  const filteredOptions = useMemo(() => {
+    const norm = normalizeVietnamese(query.trim());
+    if (!norm) return options;
+    return options.filter((opt) =>
+      normalizeVietnamese(`${opt.label} ${opt.subLabel || ''}`).includes(norm)
+    );
+  }, [options, query]);
+
+  const selected = options.find((o) => o.value === value);
+
+  return (
+    <div className="psm-combo" ref={wrapRef}>
+      <button
+        type="button"
+        className={`psm-combo-trigger ${open ? 'open' : ''}`}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <span className="psm-combo-trigger-text">{selected?.label || placeholder}</span>
+        <ChevronDown
+          size={15}
+          color="#64748b"
+          style={{
+            flexShrink: 0,
+            transform: open ? 'rotate(180deg)' : 'none',
+            transition: 'transform 0.16s ease',
+          }}
+        />
+      </button>
+
+      {open && (
+        <div className="psm-combo-menu">
+          <div className="psm-combo-search-box">
+            <Search
+              size={14}
+              color="#64748b"
+              style={{ position: 'absolute', left: '1rem', top: '50%', transform: 'translateY(-50%)' }}
+            />
+            <input
+              ref={inputRef}
+              type="text"
+              className="psm-combo-search-input"
+              placeholder={searchPlaceholder}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          <div className="psm-combo-list">
+            {filteredOptions.length === 0 ? (
+              <div style={{ padding: '0.75rem', textAlign: 'center', fontSize: '0.82rem', color: '#94a3b8' }}>
+                Không có lựa chọn phù hợp
+              </div>
+            ) : (
+              filteredOptions.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`psm-combo-option ${opt.value === value ? 'active' : ''}`}
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {opt.label}
+                    </div>
+                    {opt.subLabel && (
+                      <div style={{ fontSize: '0.73rem', color: '#64748b' }}>{opt.subLabel}</div>
+                    )}
+                  </div>
+                  {typeof opt.count === 'number' && (
+                    <span className="psm-combo-count">{opt.count}</span>
+                  )}
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 const PracticeSubmissionManager: React.FC = () => {
   const [searchParams] = useSearchParams();
   const token = localStorage.getItem('token') || '';
@@ -116,7 +245,6 @@ const PracticeSubmissionManager: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Filters
   const [selectedAssignmentId, setSelectedAssignmentId] = useState<string>(
     searchParams.get('assignmentId') || 'ALL'
   );
@@ -125,12 +253,10 @@ const PracticeSubmissionManager: React.FC = () => {
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'INDIVIDUAL' | 'GROUP'>('ALL');
   const [dateFilter, setDateFilter] = useState<'ALL' | 'TODAY' | '7DAYS'>('ALL');
 
-  // Selection for batch zip
   const [selectedSubmissionIds, setSelectedSubmissionIds] = useState<string[]>([]);
   const [zipping, setZipping] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
-  // Create modal
   const [createOpen, setCreateOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newClass, setNewClass] = useState('');
@@ -138,10 +264,8 @@ const PracticeSubmissionManager: React.FC = () => {
   const [newMaxSizeMb, setNewMaxSizeMb] = useState<number>(100);
   const [creating, setCreating] = useState(false);
 
-  // QR modal
   const [qrModal, setQrModal] = useState<{ title: string; url: string; dataUrl: string } | null>(null);
 
-  // Preview modal
   const [previewFile, setPreviewFile] = useState<SubmissionFileItem | null>(null);
   const [previewTextContent, setPreviewTextContent] = useState<string>('');
   const [loadingTextPreview, setLoadingTextPreview] = useState(false);
@@ -180,13 +304,74 @@ const PracticeSubmissionManager: React.FC = () => {
     fetchAll();
   }, []);
 
-  const uniqueClasses = useMemo(() => {
-    const set = new Set<string>();
+  const totalFilesCount = useMemo(
+    () => submissions.reduce((sum, s) => sum + (s.files?.length || 0), 0),
+    [submissions]
+  );
+  const openAssignmentsCount = useMemo(
+    () => assignments.filter((a) => a.isOpen).length,
+    [assignments]
+  );
+
+  const classCounts = useMemo(() => {
+    const map = new Map<string, number>();
     submissions.forEach((s) => {
-      if (s.className?.trim()) set.add(s.className.trim());
+      const cls = s.className?.trim();
+      if (cls) map.set(cls, (map.get(cls) || 0) + 1);
     });
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'vi'));
+    return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0], 'vi'));
   }, [submissions]);
+
+  const assignmentComboOptions: ComboOption[] = useMemo(
+    () => [
+      { value: 'ALL', label: 'Tất cả đợt nộp bài', count: submissions.length },
+      ...assignments.map((a) => ({
+        value: a.id,
+        label: a.title,
+        subLabel: `Mã: ${a.shareCode}${a.className ? ` • Lớp ${a.className}` : ''}`,
+        count: a._count?.submissions ?? 0,
+      })),
+    ],
+    [assignments, submissions.length]
+  );
+
+  const classComboOptions: ComboOption[] = useMemo(
+    () => [
+      { value: 'ALL', label: 'Tất cả lớp', count: submissions.length },
+      ...classCounts.map(([cls, count]) => ({
+        value: cls,
+        label: cls,
+        count,
+      })),
+    ],
+    [classCounts, submissions.length]
+  );
+
+  const typeComboOptions: ComboOption[] = useMemo(
+    () => [
+      { value: 'ALL', label: 'Cá nhân & Nhóm', count: submissions.length },
+      {
+        value: 'INDIVIDUAL',
+        label: 'Chỉ Cá nhân',
+        count: submissions.filter((s) => s.submitType === 'INDIVIDUAL').length,
+      },
+      {
+        value: 'GROUP',
+        label: 'Chỉ Nhóm',
+        count: submissions.filter((s) => s.submitType === 'GROUP').length,
+      },
+    ],
+    [submissions]
+  );
+
+  const dateComboOptions: ComboOption[] = useMemo(
+    () => [
+      { value: 'ALL', label: 'Mọi thời gian' },
+      { value: 'TODAY', label: 'Hôm nay' },
+      { value: '7DAYS', label: '7 ngày gần đây' },
+    ],
+    []
+  );
 
   const filteredSubmissions = useMemo(() => {
     const query = normalizeVietnamese(searchText.trim());
@@ -370,6 +555,61 @@ const PracticeSubmissionManager: React.FC = () => {
     }
   };
 
+  const renderFileChips = (sub: SubmissionItem) => (
+    <>
+      {sub.files.map((file) => {
+        const downloadUrl = `/api/practice-submissions?action=download-file&fileId=${encodeURIComponent(file.id)}&token=${encodeURIComponent(token)}`;
+        return (
+          <div key={file.id} className="psm-file-chip">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', minWidth: 0 }}>
+              <FileText size={14} color="#2563eb" style={{ flexShrink: 0 }} />
+              <span
+                title={file.fileName}
+                style={{ fontWeight: 600, fontSize: '0.8rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '210px' }}
+              >
+                {file.fileName}
+              </span>
+              <span style={{ fontSize: '0.72rem', color: '#64748b', flexShrink: 0 }}>
+                {formatBytes(file.fileSize)}
+              </span>
+            </div>
+            <div style={{ display: 'flex', gap: '0.3rem', flexShrink: 0 }}>
+              {isPreviewableFile(file) && (
+                <button
+                  type="button"
+                  className="psm-icon-action"
+                  onClick={() => openPreviewModal(file)}
+                  title="Xem trước tệp"
+                >
+                  <Eye size={13} />
+                </button>
+              )}
+              <a
+                href={downloadUrl}
+                className="psm-icon-action"
+                title="Tải xuống tệp"
+                style={{ textDecoration: 'none' }}
+              >
+                <Download size={13} />
+              </a>
+            </div>
+          </div>
+        );
+      })}
+      {sub.files.length > 1 && (
+        <button
+          type="button"
+          className="psm-icon-action"
+          onClick={() => handleDownloadZip([sub.id], `${sub.studentName}-${sub.className}.zip`)}
+          style={{ marginTop: '0.2rem', color: '#2563eb', borderColor: '#bfdbfe', background: '#eff6ff' }}
+        >
+          <FileArchive size={13} />
+          <span>Tải trọn bộ ({sub.files.length} file .zip)</span>
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div className="psm-page">
       <div className="psm-header">
@@ -390,6 +630,46 @@ const PracticeSubmissionManager: React.FC = () => {
           <button type="button" className="btn btn-primary" onClick={() => setCreateOpen(true)}>
             <Plus size={16} /> Tạo đợt nộp bài mới
           </button>
+        </div>
+      </div>
+
+      {/* KPI Stats */}
+      <div className="psm-stats-grid">
+        <div className="psm-stat-card">
+          <div className="psm-stat-icon" style={{ background: '#eff6ff', color: '#2563eb' }}>
+            <FolderOpen size={22} />
+          </div>
+          <div>
+            <div className="psm-stat-value">{assignments.length}</div>
+            <div className="psm-stat-label">Đợt nộp bài</div>
+          </div>
+        </div>
+        <div className="psm-stat-card">
+          <div className="psm-stat-icon" style={{ background: '#ecfdf5', color: '#059669' }}>
+            <Unlock size={22} />
+          </div>
+          <div>
+            <div className="psm-stat-value">{openAssignmentsCount}</div>
+            <div className="psm-stat-label">Đang mở nhận bài</div>
+          </div>
+        </div>
+        <div className="psm-stat-card">
+          <div className="psm-stat-icon" style={{ background: '#eef2ff', color: '#4f46e5' }}>
+            <Users size={22} />
+          </div>
+          <div>
+            <div className="psm-stat-value">{submissions.length}</div>
+            <div className="psm-stat-label">Lượt sinh viên nộp</div>
+          </div>
+        </div>
+        <div className="psm-stat-card">
+          <div className="psm-stat-icon" style={{ background: '#fef3c7', color: '#d97706' }}>
+            <HardDrive size={22} />
+          </div>
+          <div>
+            <div className="psm-stat-value">{totalFilesCount}</div>
+            <div className="psm-stat-label">Tệp trên Google Drive</div>
+          </div>
         </div>
       </div>
 
@@ -421,7 +701,7 @@ const PracticeSubmissionManager: React.FC = () => {
           Đang tải dữ liệu...
         </div>
       ) : assignments.length === 0 ? (
-        <div className="psm-table-card" style={{ padding: '2.5rem 1.5rem', textAlign: 'center', marginBottom: '1.5rem' }}>
+        <div className="psm-table-card" style={{ display: 'block', padding: '2.5rem 1.5rem', textAlign: 'center', marginBottom: '1.5rem' }}>
           <FolderUp size={42} color="#94a3b8" style={{ margin: '0 auto 0.75rem' }} />
           <h3 style={{ margin: '0 0 0.4rem', color: '#0f172a' }}>Bạn chưa tạo đợt nộp bài thực hành nào</h3>
           <p style={{ color: '#64748b', marginBottom: '1.2rem' }}>
@@ -456,7 +736,7 @@ const PracticeSubmissionManager: React.FC = () => {
                 </h3>
                 <div style={{ fontSize: '0.82rem', color: '#64748b', marginBottom: '0.75rem' }}>
                   {item.className ? `Lớp: ${item.className} • ` : ''}
-                  <strong>{item._count?.submissions ?? 0}</strong> bài đã nộp
+                  <strong>{item._count?.submissions ?? 0}</strong> bài đã nộp • Tối đa {item.maxFileSizeMb}MB
                 </div>
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
@@ -498,10 +778,10 @@ const PracticeSubmissionManager: React.FC = () => {
         </div>
       )}
 
-      {/* Bộ lọc tìm kiếm thông minh */}
+      {/* Bộ lọc tìm kiếm thông minh với Searchable Combobox */}
       <div className="psm-filter-bar">
         <div className="psm-search-wrap">
-          <Search size={16} color="#64748b" style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)' }} />
+          <Search size={16} color="#64748b" style={{ position: 'absolute', left: '0.78rem', top: '50%', transform: 'translateY(-50%)' }} />
           <input
             type="text"
             className="psm-search-input"
@@ -511,64 +791,66 @@ const PracticeSubmissionManager: React.FC = () => {
           />
         </div>
 
-        <select className="psm-select" value={selectedAssignmentId} onChange={(e) => setSelectedAssignmentId(e.target.value)}>
-          <option value="ALL">Tất cả đợt nộp bài</option>
-          {assignments.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.title} ({a.shareCode})
-            </option>
-          ))}
-        </select>
+        <SearchableSelect
+          value={selectedAssignmentId}
+          onChange={setSelectedAssignmentId}
+          options={assignmentComboOptions}
+          placeholder="Tất cả đợt nộp bài"
+          searchPlaceholder="Tìm đợt nộp bài / mã..."
+        />
 
-        <select className="psm-select" value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>
-          <option value="ALL">Tất cả lớp</option>
-          {uniqueClasses.map((cls) => (
-            <option key={cls} value={cls}>
-              {cls}
-            </option>
-          ))}
-        </select>
+        <SearchableSelect
+          value={classFilter}
+          onChange={setClassFilter}
+          options={classComboOptions}
+          placeholder="Tất cả lớp"
+          searchPlaceholder="Tìm tên lớp..."
+        />
 
-        <select className="psm-select" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as any)}>
-          <option value="ALL">Cá nhân & Nhóm</option>
-          <option value="INDIVIDUAL">Chỉ Cá nhân</option>
-          <option value="GROUP">Chỉ Nhóm</option>
-        </select>
+        <SearchableSelect
+          value={typeFilter}
+          onChange={(v) => setTypeFilter(v as any)}
+          options={typeComboOptions}
+          placeholder="Cá nhân & Nhóm"
+          searchPlaceholder="Lọc hình thức..."
+        />
 
-        <select className="psm-select" value={dateFilter} onChange={(e) => setDateFilter(e.target.value as any)}>
-          <option value="ALL">Mọi thời gian</option>
-          <option value="TODAY">Hôm nay</option>
-          <option value="7DAYS">7 ngày gần đây</option>
-        </select>
+        <SearchableSelect
+          value={dateFilter}
+          onChange={(v) => setDateFilter(v as any)}
+          options={dateComboOptions}
+          placeholder="Mọi thời gian"
+          searchPlaceholder="Lọc thời gian..."
+        />
 
-        {selectedSubmissionIds.length > 0 && (
+        {selectedSubmissionIds.length > 0 ? (
           <button
             type="button"
             className="btn btn-primary"
             disabled={zipping}
             onClick={() => handleDownloadZip(selectedSubmissionIds, 'bai-nop-da-chon.zip')}
-            style={{ padding: '0.52rem 0.9rem', fontSize: '0.84rem' }}
+            style={{ padding: '0.55rem 0.95rem', fontSize: '0.84rem', whiteSpace: 'nowrap' }}
           >
             {zipping ? <Loader2 size={15} className="animate-spin" /> : <FileArchive size={15} />}
             <span>Tải {selectedSubmissionIds.length} bài (.zip)</span>
           </button>
-        )}
-
-        {filteredSubmissions.length > 0 && selectedSubmissionIds.length === 0 && (
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={zipping}
-            onClick={() => handleDownloadZip(filteredSubmissions.map((s) => s.id), 'tat-ca-bai-nop.zip')}
-            style={{ padding: '0.52rem 0.9rem', fontSize: '0.84rem' }}
-          >
-            {zipping ? <Loader2 size={15} className="animate-spin" /> : <FileArchive size={15} />}
-            <span>Tải tất cả (.zip)</span>
-          </button>
+        ) : (
+          filteredSubmissions.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={zipping}
+              onClick={() => handleDownloadZip(filteredSubmissions.map((s) => s.id), 'tat-ca-bai-nop.zip')}
+              style={{ padding: '0.55rem 0.95rem', fontSize: '0.84rem', whiteSpace: 'nowrap' }}
+            >
+              {zipping ? <Loader2 size={15} className="animate-spin" /> : <FileArchive size={15} />}
+              <span>Tải tất cả (.zip)</span>
+            </button>
+          )
         )}
       </div>
 
-      {/* Bảng danh sách Sinh viên đã nộp */}
+      {/* Desktop Table */}
       <div className="psm-table-card">
         <div className="psm-table-wrap">
           <table className="psm-table">
@@ -652,63 +934,10 @@ const PracticeSubmissionManager: React.FC = () => {
                           </div>
                         )}
                       </td>
-                      <td style={{ maxWidth: '240px', color: '#475569', fontSize: '0.84rem', lineHeight: 1.45 }}>
+                      <td style={{ maxWidth: '280px', color: '#475569', fontSize: '0.84rem', lineHeight: 1.45 }}>
                         {sub.description || <span style={{ color: '#94a3b8', fontStyle: 'italic' }}>Không có mô tả</span>}
                       </td>
-                      <td style={{ minWidth: '280px' }}>
-                        {sub.files.map((file) => {
-                          const downloadUrl = `/api/practice-submissions?action=download-file&fileId=${encodeURIComponent(file.id)}&token=${encodeURIComponent(token)}`;
-                          return (
-                            <div key={file.id} className="psm-file-chip">
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', minWidth: 0 }}>
-                                <FileText size={14} color="#2563eb" style={{ flexShrink: 0 }} />
-                                <span
-                                  title={file.fileName}
-                                  style={{ fontWeight: 600, fontSize: '0.8rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '175px' }}
-                                >
-                                  {file.fileName}
-                                </span>
-                                <span style={{ fontSize: '0.72rem', color: '#64748b', flexShrink: 0 }}>
-                                  {formatBytes(file.fileSize)}
-                                </span>
-                              </div>
-                              <div style={{ display: 'flex', gap: '0.3rem', flexShrink: 0 }}>
-                                {isPreviewableFile(file) && (
-                                  <button
-                                    type="button"
-                                    className="psm-icon-action"
-                                    onClick={() => openPreviewModal(file)}
-                                    title="Xem trước tệp"
-                                  >
-                                    <Eye size={13} />
-                                  </button>
-                                )}
-                                <a
-                                  href={downloadUrl}
-                                  className="psm-icon-action"
-                                  title="Tải xuống tệp"
-                                  style={{ textDecoration: 'none' }}
-                                >
-                                  <Download size={13} />
-                                </a>
-                              </div>
-                            </div>
-                          );
-                        })}
-                        {sub.files.length > 1 && (
-                          <button
-                            type="button"
-                            className="psm-icon-action"
-                            onClick={() =>
-                              handleDownloadZip([sub.id], `${sub.studentName}-${sub.className}.zip`)
-                            }
-                            style={{ marginTop: '0.2rem', color: '#2563eb', borderColor: '#bfdbfe', background: '#eff6ff' }}
-                          >
-                            <FileArchive size={13} />
-                            <span>Tải trọn bộ ({sub.files.length} file .zip)</span>
-                          </button>
-                        )}
-                      </td>
+                      <td style={{ minWidth: '300px' }}>{renderFileChips(sub)}</td>
                       <td style={{ whiteSpace: 'nowrap', fontSize: '0.8rem', color: '#64748b' }}>
                         {new Date(sub.createdAt).toLocaleString('vi-VN')}
                       </td>
@@ -730,6 +959,77 @@ const PracticeSubmissionManager: React.FC = () => {
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* Mobile Cards */}
+      <div className="psm-mobile-cards">
+        {filteredSubmissions.length === 0 ? (
+          <div className="psm-mobile-card" style={{ textAlign: 'center', color: '#64748b', padding: '2rem 1rem' }}>
+            Chưa có bài nộp nào phù hợp với bộ lọc hiện tại.
+          </div>
+        ) : (
+          filteredSubmissions.map((sub) => {
+            let members: string[] = [];
+            try {
+              members = sub.groupMembers ? JSON.parse(sub.groupMembers) : [];
+            } catch {}
+            const isChecked = selectedSubmissionIds.includes(sub.id);
+            return (
+              <div key={sub.id} className="psm-mobile-card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700, color: '#0f172a' }}>
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() =>
+                        setSelectedSubmissionIds((prev) =>
+                          isChecked ? prev.filter((id) => id !== sub.id) : [...prev, sub.id]
+                        )
+                      }
+                    />
+                    <span>{sub.studentName}</span>
+                  </label>
+                  <button
+                    type="button"
+                    className="psm-icon-action"
+                    style={{ color: '#ef4444' }}
+                    onClick={() => handleDeleteSubmission(sub)}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.5rem', fontSize: '0.78rem' }}>
+                  <span style={{ background: '#eff6ff', color: '#1d4ed8', fontWeight: 700, padding: '0.15rem 0.5rem', borderRadius: '9999px' }}>
+                    Lớp: {sub.className}
+                  </span>
+                  <span style={{ background: '#eef2ff', color: '#4338ca', fontWeight: 700, padding: '0.15rem 0.5rem', borderRadius: '9999px' }}>
+                    {sub.submitType === 'GROUP' ? `Nhóm (${members.length} TV)` : 'Cá nhân'}
+                  </span>
+                </div>
+
+                {sub.submitType === 'GROUP' && members.length > 0 && (
+                  <div style={{ fontSize: '0.8rem', color: '#475569', marginBottom: '0.45rem' }}>
+                    <strong>Thành viên:</strong> {members.join(', ')}
+                  </div>
+                )}
+
+                {sub.description && (
+                  <div style={{ fontSize: '0.82rem', color: '#475569', marginBottom: '0.55rem' }}>
+                    {sub.description}
+                  </div>
+                )}
+
+                <div style={{ marginBottom: '0.5rem' }}>{renderFileChips(sub)}</div>
+
+                <div style={{ fontSize: '0.74rem', color: '#64748b' }}>
+                  {sub.assignment?.title ? `${sub.assignment.title} • ` : ''}
+                  {new Date(sub.createdAt).toLocaleString('vi-VN')}
+                </div>
+              </div>
+            );
+          })
+        )}
       </div>
 
       {/* Modal Tạo Đợt Nộp Bài */}
@@ -789,7 +1089,6 @@ const PracticeSubmissionManager: React.FC = () => {
                 </label>
                 <select
                   className="psm-select"
-                  style={{ width: '100%' }}
                   value={newMaxSizeMb}
                   onChange={(e) => setNewMaxSizeMb(Number(e.target.value))}
                 >
