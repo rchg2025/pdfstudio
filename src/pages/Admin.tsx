@@ -79,10 +79,10 @@ const USER_APP_META: Record<UserAppKey, {
     hasToggleOpen: true,
   },
   practices: {
-    title: 'Nộp Bài Thực Hành Sinh Viên',
-    subtitle: 'Quản lý các đợt thu bài thực hành và tệp sinh viên đã nộp lên Google Drive',
+    title: 'Quản Lý Nộp Bài',
+    subtitle: 'Quản lý các đợt nhận nội dung và tệp đã gửi lên Google Drive',
     appRoute: '/nop-bai-thuc-hanh',
-    appLabel: 'Mở Nộp Bài Thực Hành',
+    appLabel: 'Mở Nộp Bài',
     hasUserOwner: true,
     hasToggleOpen: true,
   }
@@ -949,7 +949,7 @@ export default function Admin() {
         { id: 'quizzes', label: 'Thi Trắc Nghiệm', icon: FileQuestion, badge: overviewStats?.quizzesCount ?? null },
         { id: 'syllabuses', label: 'Đề Cương & Soạn Đề AI', icon: BookOpen, badge: overviewStats?.syllabusesCount ?? null },
         { id: 'attendance', label: 'Điểm Danh QR Động', icon: QrCode, badge: overviewStats?.attendanceCount ?? null },
-        { id: 'practices', label: 'Nộp Bài Thực Hành', icon: FolderUp, badge: overviewStats?.practicesCount ?? null },
+        { id: 'practices', label: 'Nộp Bài', icon: FolderUp, badge: overviewStats?.practicesCount ?? null },
         { id: 'leaderboards', label: 'Bảng Vinh Danh', icon: Trophy, badge: overviewStats?.leaderboardsCount ?? null },
         { id: 'battles', label: 'Đấu Trường Live', icon: Swords, badge: overviewStats?.battlesCount ?? null },
         { id: 'pdfchats', label: 'Hỏi Đáp PDF AI', icon: MessageSquareText, badge: overviewStats?.pdfChatsCount ?? null },
@@ -1442,7 +1442,7 @@ export default function Admin() {
                   { tab: 'quizzes', label: 'Đề Thi Trắc Nghiệm', value: overviewStats?.quizzesCount ?? 0, sub: `${overviewStats?.quizSubmissionsCount ?? 0} bài đã nộp`, icon: FileQuestion, bg: '#ede9fe', color: '#7c3aed' },
                   { tab: 'syllabuses', label: 'Đề Cương AI', value: overviewStats?.syllabusesCount ?? 0, sub: 'Môn học & ma trận đề thi', icon: BookOpen, bg: '#dcfce7', color: '#16a34a' },
                   { tab: 'attendance', label: 'Phiên Điểm Danh QR', value: overviewStats?.attendanceCount ?? 0, sub: `${overviewStats?.attendanceRecordsCount ?? 0} lượt check-in`, icon: QrCode, bg: '#e0f2fe', color: '#0284c7' },
-                  { tab: 'practices', label: 'Nộp Bài Thực Hành', value: overviewStats?.practicesCount ?? 0, sub: `${overviewStats?.practiceSubmissionsCount ?? 0} bài đã nộp`, icon: FolderUp, bg: '#dbeafe', color: '#2563eb' },
+                  { tab: 'practices', label: 'Nộp Bài', value: overviewStats?.practicesCount ?? 0, sub: `${overviewStats?.practiceSubmissionsCount ?? 0} lượt đã gửi`, icon: FolderUp, bg: '#dbeafe', color: '#2563eb' },
                   { tab: 'leaderboards', label: 'Bảng Vinh Danh', value: overviewStats?.leaderboardsCount ?? 0, sub: `${overviewStats?.studentsCount ?? 0} học viên tích điểm`, icon: Trophy, bg: '#ffedd5', color: '#ea580c' },
                   { tab: 'battles', label: 'Đấu Trường Live', value: overviewStats?.battlesCount ?? 0, sub: 'Phòng thi đấu trực tiếp', icon: Swords, bg: '#fee2e2', color: '#dc2626' },
                   { tab: 'pdfchats', label: 'Hỏi Đáp PDF AI', value: overviewStats?.pdfChatsCount ?? 0, sub: 'Phiên phân tích tài liệu', icon: MessageSquareText, bg: '#f3e8ff', color: '#9333ea' },
@@ -1604,7 +1604,7 @@ export default function Admin() {
                                   <span>{item.subject || ''} {item.teacherName ? `(${item.teacherName})` : ''} • <strong>{item.questionCount}</strong> câu hỏi</span>
                                 )}
                                 {appKey === 'practices' && (
-                                  <span>{item.className ? `Lớp ${item.className} • ` : ''}<strong>{item.submissionCount}</strong> bài đã nộp</span>
+                                  <span>{item.className ? `Đơn vị / Nhóm ${item.className} • ` : ''}<strong>{item.submissionCount}</strong> lượt đã gửi</span>
                                 )}
                               </td>
 

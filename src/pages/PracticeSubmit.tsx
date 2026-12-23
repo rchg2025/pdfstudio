@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowRight,
+  CalendarClock,
   CheckCircle2,
+  Copy,
   FileText,
   FolderUp,
-  GraduationCap,
   HardDrive,
   Info,
   Loader2,
@@ -28,9 +29,22 @@ interface AssignmentPublicInfo {
   className: string | null;
   description: string | null;
   isOpen: boolean;
+  isManuallyOpen: boolean;
+  startsAt: string | null;
+  endsAt: string | null;
   allowMultipleFiles: boolean;
   maxFileSizeMb: number;
   ownerName: string;
+}
+
+interface ExistingSubmission {
+  id: string;
+  studentName: string;
+  className: string;
+  submitType: 'INDIVIDUAL' | 'GROUP';
+  groupMembers: string | null;
+  description: string | null;
+  files: Array<{ id: string; fileName: string; fileSize: number }>;
 }
 
 interface SelectedUploadFile {
@@ -47,6 +61,13 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function formatDateTime(value: string): string {
+  return new Intl.DateTimeFormat('vi-VN', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+  }).format(new Date(value));
+}
+
 function readFileAsBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -59,12 +80,19 @@ function readFileAsBase64(file: File): Promise<string> {
 const PracticeSubmit: React.FC = () => {
   const { code } = useParams<{ code?: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const editToken = searchParams.get('edit') || new URLSearchParams(location.hash.slice(1)).get('edit') || '';
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [manualCode, setManualCode] = useState('');
   const [loadingInfo, setLoadingInfo] = useState(Boolean(code));
   const [infoError, setInfoError] = useState('');
   const [assignment, setAssignment] = useState<AssignmentPublicInfo | null>(null);
+  const [existingSubmission, setExistingSubmission] = useState<ExistingSubmission | null>(null);
+  const [removedExistingFileIds, setRemovedExistingFileIds] = useState<string[]>([]);
+  const [now, setNow] = useState(Date.now());
+  const [linkCopied, setLinkCopied] = useState(false);
 
   const [studentName, setStudentName] = useState('');
   const [className, setClassName] = useState('');
@@ -81,27 +109,51 @@ const PracticeSubmit: React.FC = () => {
   const [submittedResult, setSubmittedResult] = useState<any | null>(null);
 
   useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 15000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
     if (!code) {
       setLoadingInfo(false);
       setAssignment(null);
+      setExistingSubmission(null);
       return;
     }
 
     let active = true;
     setLoadingInfo(true);
     setInfoError('');
+    setExistingSubmission(null);
 
-    fetch(`/api/practice-submissions?action=public-info&code=${encodeURIComponent(code)}`)
+    const action = editToken ? 'edit-info' : 'public-info';
+    const query = new URLSearchParams({ action, code });
+
+    fetch(`/api/practice-submissions?${query}`, {
+      headers: editToken ? { 'X-Edit-Token': editToken } : undefined,
+    })
       .then(async (res) => {
         const data = await res.json();
-        if (!res.ok) throw new Error(data.message || 'Không tìm thấy đợt nộp bài.');
-        return data.assignment as AssignmentPublicInfo;
+        if (!res.ok) throw new Error(data.message || 'Không tìm thấy đợt nộp.');
+        return data as { assignment: AssignmentPublicInfo; submission?: ExistingSubmission };
       })
-      .then((info) => {
+      .then(({ assignment: info, submission }) => {
         if (!active) return;
         setAssignment(info);
-        if (info.className && !className) {
-          setClassName(info.className);
+        if (submission) {
+          setExistingSubmission(submission);
+          setStudentName(submission.studentName);
+          setClassName(submission.className);
+          setSubmitType(submission.submitType);
+          setDescription(submission.description || '');
+          setRemovedExistingFileIds([]);
+          try {
+            setGroupMembers(submission.groupMembers ? JSON.parse(submission.groupMembers) : ['', '']);
+          } catch {
+            setGroupMembers(['', '']);
+          }
+        } else if (info.className) {
+          setClassName((current) => current || info.className || '');
         }
       })
       .catch((err: any) => {
@@ -115,9 +167,15 @@ const PracticeSubmit: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [code]);
+  }, [code, editToken]);
 
-  const effectiveMaxMb = Math.max(assignment?.maxFileSizeMb || 100, 100);
+  const isSubmissionOpen = Boolean(
+    assignment?.isManuallyOpen &&
+    (!assignment.startsAt || new Date(assignment.startsAt).getTime() <= now) &&
+    (!assignment.endsAt || new Date(assignment.endsAt).getTime() >= now)
+  );
+
+  const effectiveMaxMb = assignment?.maxFileSizeMb || 100;
   const totalSelectedBytes = useMemo(
     () => selectedFiles.reduce((sum, f) => sum + f.fileSize, 0),
     [selectedFiles]
@@ -151,10 +209,13 @@ const PracticeSubmit: React.FC = () => {
     }
   };
 
-  const uploadViaXhr = (payload: any): Promise<any> => {
+  const uploadViaXhr = (payload: any, isEditing: boolean): Promise<any> => {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open('POST', '/api/practice-submissions?action=submit');
+      xhr.open(
+        isEditing ? 'PATCH' : 'POST',
+        `/api/practice-submissions?action=${isEditing ? 'edit-submission' : 'submit'}`
+      );
       xhr.setRequestHeader('Content-Type', 'application/json');
 
       xhr.upload.onprogress = (evt) => {
@@ -197,7 +258,7 @@ const PracticeSubmit: React.FC = () => {
     const cleanClass = className.trim();
 
     if (!cleanName || !cleanClass) {
-      setSubmitError('Vui lòng nhập đầy đủ Họ và tên và Lớp.');
+      setSubmitError('Vui lòng nhập đầy đủ Họ và tên và Đơn vị / Nhóm.');
       return;
     }
 
@@ -207,8 +268,10 @@ const PracticeSubmit: React.FC = () => {
       return;
     }
 
-    if (selectedFiles.length === 0) {
-      setSubmitError('Vui lòng chọn ít nhất 1 tệp sản phẩm / bài tập để tải lên.');
+    const remainingExistingFiles = (existingSubmission?.files.length || 0) - removedExistingFileIds.length;
+    if ((!existingSubmission && selectedFiles.length === 0) ||
+        (existingSubmission && remainingExistingFiles + selectedFiles.length === 0)) {
+      setSubmitError('Vui lòng chọn ít nhất 1 tệp để tải lên.');
       return;
     }
 
@@ -227,16 +290,17 @@ const PracticeSubmit: React.FC = () => {
       );
 
       const data = await uploadViaXhr({
-        code: assignment.shareCode,
+        ...(existingSubmission ? { token: editToken } : { code: assignment.shareCode }),
+        removeFileIds: removedExistingFileIds,
         studentName: cleanName,
         className: cleanClass,
         submitType,
         groupMembers: submitType === 'GROUP' ? validMembers : [],
         description: description.trim(),
         files: encodedFiles,
-      });
+      }, Boolean(existingSubmission));
 
-      setSubmittedResult(data.submission);
+      setSubmittedResult({ ...data.submission, editToken: data.editToken || editToken });
     } catch (err: any) {
       setSubmitError(err.message || 'Có lỗi xảy ra khi tải bài lên hệ thống.');
     } finally {
@@ -244,15 +308,19 @@ const PracticeSubmit: React.FC = () => {
     }
   };
 
+  const editUrl = submittedResult?.editToken && code
+    ? `${window.location.origin}/nop-bai/${encodeURIComponent(code)}#edit=${encodeURIComponent(submittedResult.editToken)}`
+    : '';
+
   if (!code) {
     return (
       <div className="practice-submit-shell compact">
         <div className="ps-form-card">
           <div className="ps-info-banner">
             <div className="ps-code-pill">
-              <FolderUp size={14} /> Cổng Nộp Bài Thực Hành
+              <FolderUp size={14} /> Cổng Nộp Bài
             </div>
-            <h1>Nhập Mã Đợt Nộp Bài</h1>
+            <h1>Nhập mã nộp</h1>
           </div>
           <form
             className="ps-form-body"
@@ -263,7 +331,7 @@ const PracticeSubmit: React.FC = () => {
             }}
           >
             <div className="ps-field">
-              <label htmlFor="manual-code-input">Mã đợt nộp bài do giảng viên cung cấp</label>
+              <label htmlFor="manual-code-input">Mã nộp do người quản lý cung cấp</label>
               <input
                 id="manual-code-input"
                 type="text"
@@ -275,7 +343,7 @@ const PracticeSubmit: React.FC = () => {
               />
             </div>
             <button type="submit" className="ps-submit-btn">
-              <span>Tiếp tục vào cổng nộp bài</span>
+              <span>Tiếp tục</span>
               <ArrowRight size={18} />
             </button>
           </form>
@@ -288,7 +356,7 @@ const PracticeSubmit: React.FC = () => {
     return (
       <div className="practice-submit-shell compact" style={{ textAlign: 'center', padding: '5rem 1rem' }}>
         <Loader2 className="animate-spin" size={36} style={{ margin: '0 auto 1rem', color: '#2563eb' }} />
-        <p style={{ color: '#475569', fontWeight: 600 }}>Đang tải thông tin đợt nộp bài...</p>
+        <p style={{ color: '#475569', fontWeight: 600 }}>Đang tải thông tin...</p>
       </div>
     );
   }
@@ -298,8 +366,8 @@ const PracticeSubmit: React.FC = () => {
       <div className="practice-submit-shell compact">
         <div className="ps-form-card" style={{ padding: '2.5rem 2rem', textAlign: 'center' }}>
           <AlertCircle size={48} color="#ef4444" style={{ margin: '0 auto 1rem' }} />
-          <h2 style={{ margin: '0 0 0.5rem', color: '#0f172a' }}>Không tìm thấy đợt nộp bài</h2>
-          <p style={{ color: '#64748b', marginBottom: '1.5rem' }}>{infoError || 'Mã đợt nộp bài không hợp lệ.'}</p>
+          <h2 style={{ margin: '0 0 0.5rem', color: '#0f172a' }}>Không tìm thấy thông tin</h2>
+          <p style={{ color: '#64748b', marginBottom: '1.5rem' }}>{infoError || 'Mã nộp không hợp lệ.'}</p>
           <button type="button" className="btn btn-primary" onClick={() => navigate('/nop-bai')}>
             Nhập lại mã khác
           </button>
@@ -313,10 +381,11 @@ const PracticeSubmit: React.FC = () => {
       <div className="practice-submit-shell compact">
         <div className="ps-form-card" style={{ padding: '2.5rem 2rem', textAlign: 'center' }}>
           <CheckCircle2 size={56} color="#10b981" style={{ margin: '0 auto 1rem' }} />
-          <h2 style={{ margin: '0 0 0.45rem', color: '#0f172a' }}>Nộp Bài Thành Công!</h2>
+          <h2 style={{ margin: '0 0 0.45rem', color: '#0f172a' }}>
+            {existingSubmission ? 'Đã cập nhật nội dung' : 'Nộp thành công'}
+          </h2>
           <p style={{ color: '#475569', marginBottom: '1.5rem', lineHeight: 1.55 }}>
-            Bài làm của <strong>{submittedResult.studentName}</strong> (Lớp{' '}
-            <strong>{submittedResult.className}</strong>) đã được lưu trữ an toàn vào thư mục Google Drive của giảng viên.
+          Nội dung của <strong>{submittedResult.studentName}</strong> ({submittedResult.className}) đã được lưu.
           </p>
 
           <div className="ps-file-list" style={{ textAlign: 'left', marginBottom: '1.5rem' }}>
@@ -330,18 +399,54 @@ const PracticeSubmit: React.FC = () => {
             ))}
           </div>
 
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => {
-              setSubmittedResult(null);
-              setSelectedFiles([]);
-              setDescription('');
-              setUploadProgress(0);
-            }}
-          >
-            Nộp thêm bài khác
-          </button>
+          {editUrl ? (
+            <div style={{ display: 'grid', gap: '0.75rem' }}>
+              <p style={{ margin: 0, color: '#64748b', fontSize: '0.86rem' }}>
+                Lưu liên kết riêng bên dưới để sửa trong thời gian cho phép. Không chia sẻ liên kết này công khai.
+              </p>
+              <input
+                type="text"
+                className="ps-input"
+                value={editUrl}
+                readOnly
+                aria-label="Liên kết sửa nội dung"
+                onFocus={(event) => event.currentTarget.select()}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(editUrl);
+                    setLinkCopied(true);
+                    window.setTimeout(() => setLinkCopied(false), 2000);
+                  } catch {
+                    setSubmitError('Không thể sao chép tự động. Hãy chọn và sao chép liên kết phía trên.');
+                  }
+                }}
+              >
+                <Copy size={16} /> {linkCopied ? 'Đã sao chép liên kết sửa' : 'Sao chép liên kết sửa'}
+              </button>
+              {submitError && <p role="alert" style={{ margin: 0, color: '#dc2626', fontSize: '0.85rem' }}>{submitError}</p>}
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setSubmittedResult(null);
+                  setSelectedFiles([]);
+                  setRemovedExistingFileIds([]);
+                  setUploadProgress(0);
+                  if (existingSubmission) {
+                    setExistingSubmission(submittedResult);
+                  } else {
+                    navigate(`/nop-bai/${encodeURIComponent(code)}#edit=${encodeURIComponent(submittedResult.editToken)}`);
+                  }
+                }}
+              >
+                Sửa tiếp nội dung
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
     );
@@ -362,9 +467,9 @@ const PracticeSubmit: React.FC = () => {
 
             <div className="ps-info-details">
               <div className="ps-meta-row">
-                <div className="ps-meta-icon"><GraduationCap size={16} /></div>
+                <div className="ps-meta-icon"><User size={16} /></div>
                 <div>
-                  <div className="ps-meta-label">Giảng viên phụ trách</div>
+                  <div className="ps-meta-label">Người quản lý</div>
                   <div className="ps-meta-val">{assignment.ownerName}</div>
                 </div>
               </div>
@@ -373,7 +478,7 @@ const PracticeSubmit: React.FC = () => {
                 <div className="ps-meta-row">
                   <div className="ps-meta-icon"><Users size={16} /></div>
                   <div>
-                    <div className="ps-meta-label">Lớp học phần</div>
+                    <div className="ps-meta-label">Đơn vị / Nhóm</div>
                     <div className="ps-meta-val">{assignment.className}</div>
                   </div>
                 </div>
@@ -387,10 +492,24 @@ const PracticeSubmit: React.FC = () => {
                 </div>
               </div>
 
+              {(assignment.startsAt || assignment.endsAt) && (
+                <div className="ps-meta-row">
+                  <div className="ps-meta-icon"><CalendarClock size={16} /></div>
+                  <div>
+                    <div className="ps-meta-label">Thời gian</div>
+                    <div className="ps-meta-val">
+                      {assignment.startsAt ? formatDateTime(assignment.startsAt) : 'Không giới hạn bắt đầu'}
+                      {' – '}
+                      {assignment.endsAt ? formatDateTime(assignment.endsAt) : 'Không giới hạn kết thúc'}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {assignment.description && (
                 <div className="ps-guide-box">
                   <strong style={{ display: 'block', color: '#0f172a', marginBottom: '0.25rem' }}>
-                    Hướng dẫn từ giảng viên:
+                    Thông tin:
                   </strong>
                   {assignment.description}
                 </div>
@@ -400,13 +519,13 @@ const PracticeSubmit: React.FC = () => {
 
           <div className="ps-checklist-card">
             <div className="ps-checklist-title">
-              <Info size={14} /> Lưu ý khi nộp bài
+              <Info size={14} /> Lưu ý
             </div>
             <ul className="ps-checklist-list">
-              <li>Kiểm tra đúng <strong>Họ và tên</strong> và <strong>Lớp</strong> trước khi gửi.</li>
-              <li>Nếu làm theo nhóm, điền đầy đủ tên tất cả thành viên.</li>
+              <li>Kiểm tra đúng <strong>Họ và tên</strong> và <strong>Đơn vị / Nhóm</strong> trước khi gửi.</li>
+              <li>Nếu gửi theo nhóm, điền tên các thành viên.</li>
               <li>Hỗ trợ tải nhiều tệp cùng lúc (tối đa <strong>{effectiveMaxMb}MB/tệp</strong>).</li>
-              <li>Tệp được lưu trực tiếp lên Google Drive hệ thống.</li>
+              {existingSubmission && <li>Bạn có thể giữ lại, gỡ hoặc tải thêm tệp.</li>}
             </ul>
           </div>
         </aside>
@@ -414,19 +533,23 @@ const PracticeSubmit: React.FC = () => {
         {/* Cột phải: Biểu mẫu nộp bài */}
         <section className="ps-form-card">
           <div className="ps-form-header">
-            <h2>Phiếu Nộp Sản Phẩm Thực Hành</h2>
-            <span className={`ps-status-pill ${assignment.isOpen ? 'open' : 'closed'}`}>
+            <h2>{existingSubmission ? 'Sửa nội dung đã nộp' : 'Thông tin nộp'}</h2>
+            <span className={`ps-status-pill ${isSubmissionOpen ? 'open' : 'closed'}`}>
               <ShieldCheck size={14} />
-              {assignment.isOpen ? 'Đang mở nhận bài' : 'Đã đóng'}
+              {isSubmissionOpen ? (existingSubmission ? 'Có thể chỉnh sửa' : 'Đang nhận nội dung') : 'Đã khóa'}
             </span>
           </div>
 
-          {!assignment.isOpen ? (
+          {!isSubmissionOpen ? (
             <div className="ps-form-body" style={{ textAlign: 'center', padding: '3.5rem 1.5rem' }}>
               <Lock size={46} color="#ef4444" style={{ margin: '0 auto 0.75rem' }} />
-              <h3 style={{ margin: '0 0 0.4rem', color: '#0f172a' }}>Đợt nộp bài đã đóng</h3>
+              <h3 style={{ margin: '0 0 0.4rem', color: '#0f172a' }}>Link hiện không nhận nội dung</h3>
               <p style={{ color: '#64748b', margin: 0 }}>
-                Giảng viên đã tạm khóa nhận bài cho đợt thực hành này.
+                {assignment.startsAt && new Date(assignment.startsAt).getTime() > now
+                  ? `Link sẽ mở lúc ${formatDateTime(assignment.startsAt)}.`
+                  : assignment.endsAt && new Date(assignment.endsAt).getTime() < now
+                    ? `Thời gian nhận nội dung đã kết thúc lúc ${formatDateTime(assignment.endsAt)}.`
+                    : 'Link đang được người quản lý tạm khóa.'}
               </p>
             </div>
           ) : (
@@ -434,12 +557,12 @@ const PracticeSubmit: React.FC = () => {
               {/* Bước 1 */}
               <div>
                 <div className="ps-step-label">
-                  <span className="ps-step-num">1</span> Thông tin sinh viên & hình thức nộp
+                  <span className="ps-step-num">1</span> Thông tin người nộp
                 </div>
 
                 <div className="ps-form-grid">
                   <div className="ps-field">
-                    <label htmlFor="student-name">Họ và tên sinh viên *</label>
+                    <label htmlFor="student-name">Họ và tên *</label>
                     <input
                       id="student-name"
                       type="text"
@@ -452,12 +575,12 @@ const PracticeSubmit: React.FC = () => {
                   </div>
 
                   <div className="ps-field">
-                    <label htmlFor="student-class">Lớp *</label>
+                    <label htmlFor="student-class">Đơn vị / Nhóm *</label>
                     <input
                       id="student-class"
                       type="text"
                       className="ps-input"
-                      placeholder="Ví dụ: CĐ24CNTT1"
+                      placeholder="Ví dụ: Bộ phận A, Nhóm 1"
                       value={className}
                       onChange={(e) => setClassName(e.target.value)}
                       required
@@ -466,7 +589,7 @@ const PracticeSubmit: React.FC = () => {
                 </div>
 
                 <div className="ps-field" style={{ marginTop: '1rem' }}>
-                  <label>Hình thức nộp *</label>
+                  <label>Hình thức *</label>
                   <div className="ps-type-toggle">
                     <button
                       type="button"
@@ -476,7 +599,7 @@ const PracticeSubmit: React.FC = () => {
                       <User size={19} />
                       <div>
                         <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Nộp Cá nhân</div>
-                        <div style={{ fontSize: '0.75rem', opacity: 0.8 }}>1 sinh viên thực hiện</div>
+                        <div style={{ fontSize: '0.75rem', opacity: 0.8 }}>Một người gửi</div>
                       </div>
                     </button>
                     <button
@@ -487,7 +610,7 @@ const PracticeSubmit: React.FC = () => {
                       <Users size={19} />
                       <div>
                         <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Nộp Theo Nhóm</div>
-                        <div style={{ fontSize: '0.75rem', opacity: 0.8 }}>Nhập tên từng thành viên</div>
+                        <div style={{ fontSize: '0.75rem', opacity: 0.8 }}>Nhập tên thành viên</div>
                       </div>
                     </button>
                   </div>
@@ -497,7 +620,7 @@ const PracticeSubmit: React.FC = () => {
                   <div className="ps-group-box" style={{ marginTop: '0.9rem' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#1e293b' }}>
-                        Danh sách thành viên nhóm *
+                        Thành viên *
                       </span>
                       <button
                         type="button"
@@ -562,16 +685,16 @@ const PracticeSubmit: React.FC = () => {
               {/* Bước 2 */}
               <div>
                 <div className="ps-step-label">
-                  <span className="ps-step-num">2</span> Mô tả ngắn & Tải sản phẩm lên
+                  <span className="ps-step-num">2</span> Nội dung và tệp đính kèm
                 </div>
 
                 <div className="ps-field" style={{ marginBottom: '1rem' }}>
-                  <label htmlFor="submit-desc">Mô tả ngắn về nội dung bài nộp</label>
+                  <label htmlFor="submit-desc">Mô tả</label>
                   <textarea
                     id="submit-desc"
                     rows={3}
                     className="ps-textarea"
-                    placeholder="Ví dụ: Sản phẩm thiết kế giao diện trang chủ + báo cáo PDF thực hành buổi 3..."
+                    placeholder="Nhập nội dung mô tả..."
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                   />
@@ -580,12 +703,34 @@ const PracticeSubmit: React.FC = () => {
                 <div className="ps-field">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
                     <label style={{ margin: 0 }}>
-                      Tệp bài làm / sản phẩm *
+                      Tệp đính kèm {existingSubmission ? '(không bắt buộc)' : '*'}
                     </label>
                     <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#2563eb' }}>
                       Tối đa {effectiveMaxMb} MB / tệp
                     </span>
                   </div>
+
+                  {existingSubmission && existingSubmission.files.length > 0 && (
+                    <div className="ps-file-list">
+                      <strong style={{ fontSize: '0.82rem', color: '#334155' }}>Tệp hiện có</strong>
+                      {existingSubmission.files.map((file) => removedExistingFileIds.includes(file.id) ? null : (
+                        <div key={file.id} className="ps-file-item">
+                          <span>{file.fileName}</span>
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                            <span style={{ fontSize: '0.78rem', color: '#64748b' }}>{formatBytes(file.fileSize)}</span>
+                            <button
+                              type="button"
+                              onClick={() => setRemovedExistingFileIds((prev) => [...prev, file.id])}
+                              aria-label={`Gỡ tệp ${file.fileName}`}
+                              style={{ border: 'none', background: 'transparent', color: '#ef4444', cursor: 'pointer' }}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   <input
                     ref={fileInputRef}
@@ -680,12 +825,12 @@ const PracticeSubmit: React.FC = () => {
                 {submitting ? (
                   <>
                     <Loader2 size={18} className="animate-spin" />
-                    <span>Đang tải bài lên ({uploadProgress}%)...</span>
+                    <span>Đang tải lên ({uploadProgress}%)...</span>
                   </>
                 ) : (
                   <>
                     <Send size={18} />
-                    <span>Gửi Bài Thực Hành</span>
+                    <span>{existingSubmission ? 'Lưu thay đổi' : 'Nộp'}</span>
                   </>
                 )}
               </button>

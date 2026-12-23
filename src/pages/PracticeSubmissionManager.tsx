@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import QRCode from 'qrcode';
 import {
   Check,
+  CalendarClock,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -37,10 +38,38 @@ interface AssignmentItem {
   description: string | null;
   driveFolderId: string | null;
   isOpen: boolean;
+  startsAt: string | null;
+  endsAt: string | null;
   allowMultipleFiles: boolean;
   maxFileSizeMb: number;
   createdAt: string;
   _count?: { submissions: number };
+}
+
+function dateTimeLocalToIso(value: string): string | null {
+  return value ? new Date(value).toISOString() : null;
+}
+
+function isoToDateTimeLocal(value: string | null): string {
+  if (!value) return '';
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function formatAssignmentTime(value: string): string {
+  return new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value));
+}
+
+function getAssignmentStatus(item: AssignmentItem): 'open' | 'upcoming' | 'expired' | 'closed' {
+  const now = Date.now();
+  if (!item.isOpen) return 'closed';
+  if (item.startsAt && new Date(item.startsAt).getTime() > now) return 'upcoming';
+  if (item.endsAt && new Date(item.endsAt).getTime() < now) return 'expired';
+  return 'open';
+}
+
+function assignmentIsCurrentlyOpen(item: AssignmentItem): boolean {
+  return getAssignmentStatus(item) === 'open';
 }
 
 interface SubmissionFileItem {
@@ -269,8 +298,14 @@ const PracticeSubmissionManager: React.FC = () => {
   const [newTitle, setNewTitle] = useState('');
   const [newClass, setNewClass] = useState('');
   const [newDesc, setNewDesc] = useState('');
+  const [newStartsAt, setNewStartsAt] = useState('');
+  const [newEndsAt, setNewEndsAt] = useState('');
   const [newMaxSizeMb, setNewMaxSizeMb] = useState<number>(100);
   const [creating, setCreating] = useState(false);
+  const [scheduleItem, setScheduleItem] = useState<AssignmentItem | null>(null);
+  const [scheduleStartsAt, setScheduleStartsAt] = useState('');
+  const [scheduleEndsAt, setScheduleEndsAt] = useState('');
+  const [savingSchedule, setSavingSchedule] = useState(false);
 
   const [qrModal, setQrModal] = useState<{ title: string; url: string; dataUrl: string } | null>(null);
 
@@ -317,7 +352,7 @@ const PracticeSubmissionManager: React.FC = () => {
     [submissions]
   );
   const openAssignmentsCount = useMemo(
-    () => assignments.filter((a) => a.isOpen).length,
+    () => assignments.filter(assignmentIsCurrentlyOpen).length,
     [assignments]
   );
 
@@ -336,7 +371,7 @@ const PracticeSubmissionManager: React.FC = () => {
       ...assignments.map((a) => ({
         value: a.id,
         label: a.title,
-        subLabel: `Mã: ${a.shareCode}${a.className ? ` • Lớp ${a.className}` : ''}`,
+        subLabel: `Mã: ${a.shareCode}${a.className ? ` • Đơn vị / Nhóm ${a.className}` : ''}`,
         count: a._count?.submissions ?? 0,
       })),
     ],
@@ -345,7 +380,7 @@ const PracticeSubmissionManager: React.FC = () => {
 
   const classComboOptions: ComboOption[] = useMemo(
     () => [
-      { value: 'ALL', label: 'Tất cả lớp', count: submissions.length },
+      { value: 'ALL', label: 'Tất cả đơn vị / nhóm', count: submissions.length },
       ...classCounts.map(([cls, count]) => ({
         value: cls,
         label: cls,
@@ -452,6 +487,8 @@ const PracticeSubmissionManager: React.FC = () => {
           className: newClass.trim(),
           description: newDesc.trim(),
           maxFileSizeMb: newMaxSizeMb,
+          startsAt: dateTimeLocalToIso(newStartsAt),
+          endsAt: dateTimeLocalToIso(newEndsAt),
         }),
       });
       const data = await res.json();
@@ -462,6 +499,8 @@ const PracticeSubmissionManager: React.FC = () => {
       setNewTitle('');
       setNewClass('');
       setNewDesc('');
+      setNewStartsAt('');
+      setNewEndsAt('');
     } catch (err: any) {
       alert(err.message || 'Lỗi tạo đợt nộp bài');
     } finally {
@@ -479,6 +518,38 @@ const PracticeSubmissionManager: React.FC = () => {
     const data = await res.json();
     if (res.ok && data.assignment) {
       setAssignments((prev) => prev.map((a) => (a.id === item.id ? data.assignment : a)));
+    }
+  };
+
+  const openScheduleEditor = (item: AssignmentItem, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setScheduleItem(item);
+    setScheduleStartsAt(isoToDateTimeLocal(item.startsAt));
+    setScheduleEndsAt(isoToDateTimeLocal(item.endsAt));
+  };
+
+  const handleSaveSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!scheduleItem) return;
+    try {
+      setSavingSchedule(true);
+      const res = await fetch('/api/practice-submissions?action=update-assignment', {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({
+          id: scheduleItem.id,
+          startsAt: dateTimeLocalToIso(scheduleStartsAt),
+          endsAt: dateTimeLocalToIso(scheduleEndsAt),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Không cập nhật được thời gian.');
+      setAssignments((prev) => prev.map((item) => item.id === scheduleItem.id ? data.assignment : item));
+      setScheduleItem(null);
+    } catch (err: any) {
+      alert(err.message || 'Lỗi cập nhật thời gian.');
+    } finally {
+      setSavingSchedule(false);
     }
   };
 
@@ -714,10 +785,10 @@ const PracticeSubmissionManager: React.FC = () => {
         <div>
           <h1 className="psm-title">
             <FolderUp size={28} color="#2563eb" />
-            Quản Lý Nộp Bài Thực Hành
+            Quản Lý Nộp Bài
           </h1>
           <p className="psm-subtitle">
-            Tạo cổng thu bài cho sinh viên, tự động lưu trữ theo thư mục riêng trên Google Drive hệ thống.
+            Tạo link nhận nội dung, lưu trữ tệp theo từng đợt trên Google Drive.
           </p>
         </div>
 
@@ -757,7 +828,7 @@ const PracticeSubmissionManager: React.FC = () => {
           </div>
           <div>
             <div className="psm-stat-value">{submissions.length}</div>
-            <div className="psm-stat-label">Lượt sinh viên nộp</div>
+            <div className="psm-stat-label">Lượt gửi nội dung</div>
           </div>
         </div>
         <div className="psm-stat-card">
@@ -801,9 +872,9 @@ const PracticeSubmissionManager: React.FC = () => {
       ) : assignments.length === 0 ? (
         <div className="psm-table-card" style={{ display: 'block', padding: '2.5rem 1.5rem', textAlign: 'center', marginBottom: '1.5rem' }}>
           <FolderUp size={42} color="#94a3b8" style={{ margin: '0 auto 0.75rem' }} />
-          <h3 style={{ margin: '0 0 0.4rem', color: '#0f172a' }}>Bạn chưa tạo đợt nộp bài thực hành nào</h3>
+          <h3 style={{ margin: '0 0 0.4rem', color: '#0f172a' }}>Bạn chưa tạo link nhận nội dung</h3>
           <p style={{ color: '#64748b', marginBottom: '1.2rem' }}>
-            Hãy tạo một đợt nộp bài để nhận link và mã QR gửi cho sinh viên nộp sản phẩm trực tiếp lên Google Drive.
+            Tạo link và mã QR để mọi người gửi nội dung trực tiếp lên Google Drive.
           </p>
           <button type="button" className="btn btn-primary" onClick={() => setCreateOpen(true)}>
             <Plus size={16} /> Tạo đợt nộp bài đầu tiên
@@ -815,6 +886,13 @@ const PracticeSubmissionManager: React.FC = () => {
             {pagedAssignments.map((item) => {
             const isSelected = selectedAssignmentId === item.id;
             const shareUrl = `/nop-bai/${item.shareCode}`;
+            const status = getAssignmentStatus(item);
+            const statusText = {
+              open: 'Đang mở',
+              upcoming: 'Chưa bắt đầu',
+              expired: 'Đã hết hạn',
+              closed: 'Đã khóa',
+            }[status];
             return (
               <div
                 key={item.id}
@@ -825,8 +903,8 @@ const PracticeSubmissionManager: React.FC = () => {
                   <span style={{ fontSize: '0.74rem', fontWeight: 800, padding: '0.2rem 0.55rem', borderRadius: '9999px', background: '#eff6ff', color: '#1d4ed8', fontFamily: 'monospace' }}>
                     {item.shareCode}
                   </span>
-                  <span style={{ fontSize: '0.74rem', fontWeight: 700, padding: '0.2rem 0.55rem', borderRadius: '9999px', background: item.isOpen ? '#ecfdf5' : '#fef2f2', color: item.isOpen ? '#059669' : '#dc2626' }}>
-                    {item.isOpen ? 'Đang mở' : 'Đã đóng'}
+                  <span style={{ fontSize: '0.74rem', fontWeight: 700, padding: '0.2rem 0.55rem', borderRadius: '9999px', background: status === 'open' ? '#ecfdf5' : '#fef2f2', color: status === 'open' ? '#059669' : '#dc2626' }}>
+                    {statusText}
                   </span>
                 </div>
 
@@ -834,8 +912,15 @@ const PracticeSubmissionManager: React.FC = () => {
                   {item.title}
                 </h3>
                 <div style={{ fontSize: '0.82rem', color: '#64748b', marginBottom: '0.75rem' }}>
-                  {item.className ? `Lớp: ${item.className} • ` : ''}
-                  <strong>{item._count?.submissions ?? 0}</strong> bài đã nộp • Tối đa {item.maxFileSizeMb}MB
+                  {item.className ? `Đơn vị / Nhóm: ${item.className} • ` : ''}
+                  <strong>{item._count?.submissions ?? 0}</strong> lượt gửi • Tối đa {item.maxFileSizeMb}MB
+                  {(item.startsAt || item.endsAt) && (
+                    <div style={{ marginTop: '0.3rem' }}>
+                      {item.startsAt ? formatAssignmentTime(item.startsAt) : 'Không giới hạn bắt đầu'}
+                      {' – '}
+                      {item.endsAt ? formatAssignmentTime(item.endsAt) : 'Không giới hạn kết thúc'}
+                    </div>
+                  )}
                 </div>
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
@@ -846,6 +931,10 @@ const PracticeSubmissionManager: React.FC = () => {
                   <button type="button" className="psm-icon-action" onClick={(e) => handleOpenQr(item, e)}>
                     <QrCode size={13} />
                     <span>Mã QR</span>
+                  </button>
+                  <button type="button" className="psm-icon-action" onClick={(e) => openScheduleEditor(item, e)}>
+                    <CalendarClock size={13} />
+                    <span>Thời hạn</span>
                   </button>
                   <Link
                     to={shareUrl}
@@ -895,7 +984,7 @@ const PracticeSubmissionManager: React.FC = () => {
           <input
             type="text"
             className="psm-search-input"
-            placeholder="Tra cứu tên sinh viên, thành viên nhóm, tên file, mô tả..."
+            placeholder="Tìm Họ và tên, thành viên, tên tệp, mô tả..."
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
           />
@@ -913,8 +1002,8 @@ const PracticeSubmissionManager: React.FC = () => {
           value={classFilter}
           onChange={setClassFilter}
           options={classComboOptions}
-          placeholder="Tất cả lớp"
-          searchPlaceholder="Tìm tên lớp..."
+          placeholder="Tất cả đơn vị / nhóm"
+          searchPlaceholder="Tìm đơn vị / nhóm..."
         />
 
         <SearchableSelect
@@ -974,8 +1063,8 @@ const PracticeSubmissionManager: React.FC = () => {
                     aria-label="Chọn tất cả"
                   />
                 </th>
-                <th>Sinh viên / Nhóm</th>
-                <th>Lớp & Đợt nộp</th>
+                <th>Người nộp / Nhóm</th>
+                <th>Đơn vị / Nhóm & đợt nộp</th>
                 <th>Mô tả nội dung</th>
                 <th>Tệp đã nộp (Google Drive)</th>
                 <th>Thời gian</th>
@@ -1122,7 +1211,7 @@ const PracticeSubmissionManager: React.FC = () => {
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.5rem', fontSize: '0.78rem' }}>
                   <span style={{ background: '#eff6ff', color: '#1d4ed8', fontWeight: 700, padding: '0.15rem 0.5rem', borderRadius: '9999px' }}>
-                    Lớp: {sub.className}
+                    Đơn vị / Nhóm: {sub.className}
                   </span>
                   <span style={{ background: '#eef2ff', color: '#4338ca', fontWeight: 700, padding: '0.15rem 0.5rem', borderRadius: '9999px' }}>
                     {sub.submitType === 'GROUP' ? `Nhóm (${members.length} TV)` : 'Cá nhân'}
@@ -1169,7 +1258,7 @@ const PracticeSubmissionManager: React.FC = () => {
         <div className="psm-modal-backdrop" onClick={(e) => e.target === e.currentTarget && setCreateOpen(false)}>
           <div className="psm-modal">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1.15rem 1.35rem', borderBottom: '1px solid #f1f5f9' }}>
-              <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 700 }}>Tạo đợt nộp bài thực hành</h3>
+              <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 700 }}>Tạo link nhận nội dung</h3>
               <button type="button" onClick={() => setCreateOpen(false)} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#64748b' }}>
                 <X size={20} />
               </button>
@@ -1177,13 +1266,13 @@ const PracticeSubmissionManager: React.FC = () => {
             <form onSubmit={handleCreateAssignment} style={{ padding: '1.25rem 1.35rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '0.35rem' }}>
-                  Tên đợt nộp bài / Môn học *
+                  Tên đợt *
                 </label>
                 <input
                   type="text"
                   className="psm-search-input"
                   style={{ paddingLeft: '0.85rem' }}
-                  placeholder="Ví dụ: Thực hành Thiết kế Web - Buổi 3"
+                  placeholder="Ví dụ: Hồ sơ tháng 12"
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   required
@@ -1191,16 +1280,43 @@ const PracticeSubmissionManager: React.FC = () => {
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '0.35rem' }}>
-                  Lớp gợi ý (không bắt buộc)
+                  Đơn vị / Nhóm (không bắt buộc)
                 </label>
                 <input
                   type="text"
                   className="psm-search-input"
                   style={{ paddingLeft: '0.85rem' }}
-                  placeholder="Ví dụ: CĐ24CNTT1"
+                  placeholder="Ví dụ: Bộ phận A"
                   value={newClass}
                   onChange={(e) => setNewClass(e.target.value)}
                 />
+              </div>
+              <div className="psm-date-range">
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '0.35rem' }}>
+                    Bắt đầu nhận nội dung (không bắt buộc)
+                  </label>
+                  <input
+                    type="datetime-local"
+                    className="psm-search-input"
+                    style={{ paddingLeft: '0.85rem' }}
+                    value={newStartsAt}
+                    onChange={(e) => setNewStartsAt(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '0.35rem' }}>
+                    Kết thúc nhận nội dung (không bắt buộc)
+                  </label>
+                  <input
+                    type="datetime-local"
+                    className="psm-search-input"
+                    style={{ paddingLeft: '0.85rem' }}
+                    value={newEndsAt}
+                    onChange={(e) => setNewEndsAt(e.target.value)}
+                  />
+                </div>
+                <small>Để trống thời điểm nào thì không giới hạn thời điểm đó. Link sẽ tự khóa sau giờ kết thúc.</small>
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '0.35rem' }}>
@@ -1236,6 +1352,58 @@ const PracticeSubmissionManager: React.FC = () => {
                 <button type="submit" className="btn btn-primary" disabled={creating}>
                   {creating ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
                   <span>Tạo đợt nộp</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {scheduleItem && (
+        <div className="psm-modal-backdrop" onClick={(e) => e.target === e.currentTarget && setScheduleItem(null)}>
+          <div className="psm-modal">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1.15rem 1.35rem', borderBottom: '1px solid #f1f5f9' }}>
+              <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 700 }}>Thời hạn nhận nội dung</h3>
+              <button type="button" onClick={() => setScheduleItem(null)} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#64748b' }}>
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveSchedule} style={{ padding: '1.25rem 1.35rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <strong style={{ color: '#0f172a' }}>{scheduleItem.title}</strong>
+              <div className="psm-date-range">
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '0.35rem' }}>
+                    Bắt đầu nhận nội dung
+                  </label>
+                  <input
+                    type="datetime-local"
+                    className="psm-search-input"
+                    style={{ paddingLeft: '0.85rem' }}
+                    value={scheduleStartsAt}
+                    onChange={(e) => setScheduleStartsAt(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '0.35rem' }}>
+                    Kết thúc nhận nội dung
+                  </label>
+                  <input
+                    type="datetime-local"
+                    className="psm-search-input"
+                    style={{ paddingLeft: '0.85rem' }}
+                    value={scheduleEndsAt}
+                    onChange={(e) => setScheduleEndsAt(e.target.value)}
+                  />
+                </div>
+                <small>Để trống thời điểm nào thì không giới hạn thời điểm đó. Sau giờ kết thúc, link tự khóa.</small>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setScheduleItem(null)}>
+                  Hủy
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={savingSchedule}>
+                  {savingSchedule ? <Loader2 size={16} className="animate-spin" /> : <CalendarClock size={16} />}
+                  <span>Lưu thời hạn</span>
                 </button>
               </div>
             </form>

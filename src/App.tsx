@@ -329,7 +329,7 @@ function App() {
               <Suspense fallback={<FallbackLoader />}><AttendanceManager /></Suspense>
             } />
             <Route path="nop-bai-thuc-hanh" element={
-              <AuthGate featureTitle="Quản Lý Nộp Bài Thực Hành" returnUrl="/nop-bai-thuc-hanh">
+              <AuthGate featureTitle="Quản Lý Nộp Bài" returnUrl="/nop-bai-thuc-hanh">
                 <Suspense fallback={<FallbackLoader />}><PracticeSubmissionManager /></Suspense>
               </AuthGate>
             } />

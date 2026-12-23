@@ -381,6 +381,8 @@ model PracticeAssignment {
   description        String?              @db.Text
   driveFolderId      String?              // ID thư mục trên Google Drive
   isOpen             Boolean              @default(true)
+  startsAt           DateTime?
+  endsAt             DateTime?
   allowMultipleFiles Boolean              @default(true)
   maxFileSizeMb      Int                  @default(100)
   createdAt          DateTime             @default(now())
@@ -400,6 +402,7 @@ model PracticeSubmission {
   submitType    String                   @default("INDIVIDUAL") // INDIVIDUAL | GROUP
   groupMembers  String?                  @db.Text // JSON array string ["Nguyễn Văn A", ...]
   description   String?                  @db.Text // Mô tả ngắn về nội dung
+  editTokenHash String?                  @unique
   files         PracticeSubmissionFile[]
   createdAt     DateTime                 @default(now())
 

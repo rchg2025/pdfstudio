@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { createHash, randomBytes } from 'crypto';
 import { Readable } from 'stream';
 import jwt from 'jsonwebtoken';
 import JSZip from 'jszip';
@@ -26,6 +27,51 @@ function generateShareCode(): string {
     code += chars.charAt(Math.floor(Math.random() * chars.length));
   }
   return code;
+}
+
+function hashEditToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function isWithinSubmissionWindow(
+  assignment: { isOpen: boolean; startsAt: Date | null; endsAt: Date | null },
+  now = new Date()
+): boolean {
+  return assignment.isOpen &&
+    (!assignment.startsAt || assignment.startsAt <= now) &&
+    (!assignment.endsAt || assignment.endsAt >= now);
+}
+
+function parseOptionalDate(value: unknown): Date | null {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function isOptionalDateInputValid(value: unknown): boolean {
+  return value == null || value === '' ||
+    (typeof value === 'string' && !value.trim()) ||
+    parseOptionalDate(value) !== null;
+}
+
+let practiceSubmissionSchemaReady: Promise<void> | null = null;
+
+async function ensurePracticeSubmissionSchema(): Promise<void> {
+  practiceSubmissionSchemaReady ??= (async () => {
+    await prisma.$executeRawUnsafe(
+      'ALTER TABLE "PracticeAssignment" ADD COLUMN IF NOT EXISTS "startsAt" TIMESTAMP(3)'
+    );
+    await prisma.$executeRawUnsafe(
+      'ALTER TABLE "PracticeAssignment" ADD COLUMN IF NOT EXISTS "endsAt" TIMESTAMP(3)'
+    );
+    await prisma.$executeRawUnsafe(
+      'ALTER TABLE "PracticeSubmission" ADD COLUMN IF NOT EXISTS "editTokenHash" TEXT'
+    );
+    await prisma.$executeRawUnsafe(
+      'CREATE UNIQUE INDEX IF NOT EXISTS "PracticeSubmission_editTokenHash_key" ON "PracticeSubmission"("editTokenHash")'
+    );
+  })();
+  await practiceSubmissionSchemaReady;
 }
 
 function authenticateRequest(req: VercelRequest): JwtPayload {
@@ -104,13 +150,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const action = String(req.query.action || '');
 
   try {
+    await ensurePracticeSubmissionSchema();
+
     // =========================================================================
     // 1. PUBLIC ENDPOINTS (SINH VIÊN XEM THÔNG TIN & NỘP BÀI)
     // =========================================================================
     if (req.method === 'GET' && action === 'public-info') {
       const code = String(req.query.code || '').trim().toUpperCase();
       if (!code) {
-        return res.status(400).json({ message: 'Vui lòng cung cấp mã đợt nộp bài.' });
+        return res.status(400).json({ message: 'Vui lòng cung cấp mã nộp.' });
       }
 
       const assignment = await prisma.practiceAssignment.findUnique({
@@ -118,7 +166,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
 
       if (!assignment) {
-        return res.status(404).json({ message: 'Không tìm thấy đợt nộp bài với mã này.' });
+        return res.status(404).json({ message: 'Không tìm thấy mã nộp này.' });
       }
 
       const owner = await prisma.user.findUnique({
@@ -133,11 +181,60 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           title: assignment.title,
           className: assignment.className,
           description: assignment.description,
-          isOpen: assignment.isOpen,
+          isOpen: isWithinSubmissionWindow(assignment),
+          isManuallyOpen: assignment.isOpen,
+          startsAt: assignment.startsAt,
+          endsAt: assignment.endsAt,
           allowMultipleFiles: assignment.allowMultipleFiles,
           maxFileSizeMb: assignment.maxFileSizeMb,
-          ownerName: owner?.name || owner?.email || 'Giảng viên',
+          ownerName: owner?.name || owner?.email || 'Người quản lý',
         },
+      });
+    }
+
+    if (req.method === 'GET' && action === 'edit-info') {
+      const code = String(req.query.code || '').trim().toUpperCase();
+      const token = String(req.headers['x-edit-token'] || '');
+      if (!code || !token) {
+        return res.status(400).json({ message: 'Liên kết sửa không hợp lệ hoặc đã hết hạn.' });
+      }
+
+      const assignment = await prisma.practiceAssignment.findUnique({ where: { shareCode: code } });
+      if (!assignment) {
+        return res.status(404).json({ message: 'Không tìm thấy đợt nộp.' });
+      }
+
+      const submission = await prisma.practiceSubmission.findUnique({
+        where: { editTokenHash: hashEditToken(token) },
+        include: { files: { orderBy: { createdAt: 'asc' } } },
+      });
+      if (!submission || submission.assignmentId !== assignment.id) {
+        return res.status(404).json({ message: 'Liên kết sửa không hợp lệ hoặc đã hết hạn.' });
+      }
+      if (!isWithinSubmissionWindow(assignment)) {
+        return res.status(403).json({ message: 'Đã hết thời gian cho phép sửa nội dung.' });
+      }
+
+      const owner = await prisma.user.findUnique({
+        where: { id: assignment.userId },
+        select: { name: true, email: true },
+      });
+      return res.status(200).json({
+        assignment: {
+          id: assignment.id,
+          shareCode: assignment.shareCode,
+          title: assignment.title,
+          className: assignment.className,
+          description: assignment.description,
+          isOpen: true,
+          isManuallyOpen: assignment.isOpen,
+          startsAt: assignment.startsAt,
+          endsAt: assignment.endsAt,
+          allowMultipleFiles: assignment.allowMultipleFiles,
+          maxFileSizeMb: assignment.maxFileSizeMb,
+          ownerName: owner?.name || owner?.email || 'Người quản lý',
+        },
+        submission,
       });
     }
 
@@ -150,7 +247,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const cleanDesc = String(description || '').trim();
 
       if (!cleanCode || !cleanStudent || !cleanClass) {
-        return res.status(400).json({ message: 'Vui lòng điền đầy đủ Mã đợt nộp, Họ và tên và Lớp.' });
+        return res.status(400).json({ message: 'Vui lòng điền đầy đủ Mã nộp, Họ và tên và Đơn vị / Nhóm.' });
       }
 
       const assignment = await prisma.practiceAssignment.findUnique({
@@ -158,10 +255,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
 
       if (!assignment) {
-        return res.status(404).json({ message: 'Đợt nộp bài không tồn tại.' });
+        return res.status(404).json({ message: 'Không tìm thấy mã nộp.' });
       }
-      if (!assignment.isOpen) {
-        return res.status(403).json({ message: 'Đợt nộp bài này đã đóng nhận bài.' });
+      if (!isWithinSubmissionWindow(assignment)) {
+        return res.status(403).json({ message: 'Hiện không trong thời gian cho phép nộp.' });
       }
 
       const parsedMembers: string[] = Array.isArray(groupMembers)
@@ -204,14 +301,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           });
         }
 
-        const driveFileName = `[${sanitizeDriveName(cleanClass, 'Lop')}] ${sanitizeDriveName(cleanStudent, 'SV')} - ${fileName}`;
+        const driveFileName = `[${sanitizeDriveName(cleanClass, 'DonVi')}] ${sanitizeDriveName(cleanStudent, 'NguoiNop')} - ${fileName}`;
         const stream = Readable.from(buffer);
 
         const uploaded = await drive.files.create({
           requestBody: {
             name: driveFileName,
             parents: [targetFolderId],
-            description: `Sinh viên: ${cleanStudent} | Lớp: ${cleanClass} | Đợt: ${assignment.title}`,
+            description: `Người nộp: ${cleanStudent} | Đơn vị / Nhóm: ${cleanClass} | Đợt: ${assignment.title}`,
           },
           media: {
             mimeType,
@@ -243,6 +340,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(400).json({ message: 'Không có tệp hợp lệ nào được tải lên.' });
       }
 
+      const editToken = randomBytes(32).toString('base64url');
       const submission = await prisma.practiceSubmission.create({
         data: {
           assignmentId: assignment.id,
@@ -252,6 +350,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           submitType: cleanType,
           groupMembers: cleanType === 'GROUP' ? JSON.stringify(parsedMembers) : null,
           description: cleanDesc || null,
+          editTokenHash: hashEditToken(editToken),
           files: {
             create: uploadedRecords,
           },
@@ -263,9 +362,156 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       return res.status(201).json({
         success: true,
-        message: 'Nộp bài thực hành thành công!',
+        message: 'Nộp thành công!',
         submission,
+        editToken,
       });
+    }
+
+    if (req.method === 'PATCH' && action === 'edit-submission') {
+      const { token, studentName, className, submitType, groupMembers, description, files, removeFileIds } = req.body || {};
+      const cleanToken = String(token || '');
+      const cleanStudent = String(studentName || '').trim();
+      const cleanClass = String(className || '').trim();
+      const cleanType = submitType === 'GROUP' ? 'GROUP' : 'INDIVIDUAL';
+      const cleanDesc = String(description || '').trim();
+
+      if (!cleanToken || !cleanStudent || !cleanClass) {
+        return res.status(400).json({ message: 'Vui lòng nhập đầy đủ Họ và tên và Đơn vị / Nhóm.' });
+      }
+
+      const existing = await prisma.practiceSubmission.findUnique({
+        where: { editTokenHash: hashEditToken(cleanToken) },
+        include: { assignment: true, files: true },
+      });
+      if (!existing) {
+        return res.status(404).json({ message: 'Liên kết sửa không hợp lệ hoặc đã hết hạn.' });
+      }
+      if (!isWithinSubmissionWindow(existing.assignment)) {
+        return res.status(403).json({ message: 'Đã hết thời gian cho phép sửa nội dung.' });
+      }
+
+      const parsedMembers: string[] = Array.isArray(groupMembers)
+        ? groupMembers.map((member: unknown) => String(member || '').trim()).filter(Boolean)
+        : [];
+      if (cleanType === 'GROUP' && parsedMembers.length === 0) {
+        return res.status(400).json({ message: 'Vui lòng nhập ít nhất 1 thành viên khi chọn hình thức Nhóm.' });
+      }
+
+      const uploadFiles = Array.isArray(files) ? files : [];
+      const requestedRemoveIds = Array.isArray(removeFileIds)
+        ? [...new Set(removeFileIds.map(String))]
+        : [];
+      const existingFileIds = new Set(existing.files.map((file) => file.id));
+      if (requestedRemoveIds.some((id) => !existingFileIds.has(id))) {
+        return res.status(400).json({ message: 'Danh sách tệp cần gỡ không hợp lệ.' });
+      }
+      const remainingFileCount = existing.files.length - requestedRemoveIds.length;
+      if (remainingFileCount + uploadFiles.length === 0) {
+        return res.status(400).json({ message: 'Cần giữ lại hoặc tải lên ít nhất 1 tệp.' });
+      }
+      if (!existing.assignment.allowMultipleFiles && remainingFileCount + uploadFiles.length > 1) {
+        return res.status(400).json({ message: 'Đợt này chỉ cho phép 1 tệp.' });
+      }
+
+      const addedFiles: Array<{
+        fileName: string;
+        mimeType: string;
+        fileSize: number;
+        driveFileId: string;
+        driveViewUrl: string;
+      }> = [];
+      if (uploadFiles.length > 0) {
+        const { drive, folderId: systemRootFolderId } = await getGoogleDriveClient();
+        const targetFolderId = await ensureAssignmentDriveFolder(
+          drive,
+          systemRootFolderId,
+          existing.assignment
+        );
+
+        for (const file of uploadFiles) {
+          const rawBase64 = String(file?.fileBase64 || '');
+          const fileName = String(file?.fileName || `tep-${Date.now()}`).trim();
+          const mimeType = String(file?.mimeType || 'application/octet-stream');
+          const buffer = Buffer.from(rawBase64.replace(/^data:[^;]+;base64,/, ''), 'base64');
+          if (!buffer.length) continue;
+
+          const maxBytes = (existing.assignment.maxFileSizeMb || 100) * 1024 * 1024;
+          if (buffer.length > maxBytes) {
+            return res.status(400).json({
+              message: `Tệp "${fileName}" vượt quá dung lượng tối đa ${existing.assignment.maxFileSizeMb}MB.`,
+            });
+          }
+
+          const driveFileName = `[${sanitizeDriveName(cleanClass, 'DonVi')}] ${sanitizeDriveName(cleanStudent, 'NguoiNop')} - ${fileName}`;
+          const uploaded = await drive.files.create({
+            requestBody: {
+              name: driveFileName,
+              parents: [targetFolderId],
+              description: `Người nộp: ${cleanStudent} | Đơn vị / Nhóm: ${cleanClass} | Đợt: ${existing.assignment.title}`,
+            },
+            media: { mimeType, body: Readable.from(buffer) },
+            fields: 'id, webViewLink',
+            supportsAllDrives: true,
+          });
+          const driveFileId = uploaded.data.id!;
+          await drive.permissions.create({
+            fileId: driveFileId,
+            requestBody: { role: 'reader', type: 'anyone' },
+            supportsAllDrives: true,
+          }).catch(() => {});
+          addedFiles.push({
+            fileName,
+            mimeType,
+            fileSize: Number(file?.fileSize || buffer.length),
+            driveFileId,
+            driveViewUrl: uploaded.data.webViewLink || `https://drive.google.com/file/d/${driveFileId}/view`,
+          });
+        }
+      }
+
+      const finalFileCount = remainingFileCount + addedFiles.length;
+      if (finalFileCount === 0) {
+        return res.status(400).json({ message: 'Cần giữ lại hoặc tải lên ít nhất 1 tệp.' });
+      }
+
+      const submission = await prisma.practiceSubmission.update({
+        where: { id: existing.id },
+        data: {
+          studentName: cleanStudent,
+          className: cleanClass,
+          submitType: cleanType,
+          groupMembers: cleanType === 'GROUP' ? JSON.stringify(parsedMembers) : null,
+          description: cleanDesc || null,
+          ...((requestedRemoveIds.length > 0 || addedFiles.length > 0)
+            ? {
+                files: {
+                  ...(requestedRemoveIds.length > 0
+                    ? { deleteMany: { id: { in: requestedRemoveIds } } }
+                    : {}),
+                  ...(addedFiles.length > 0 ? { create: addedFiles } : {}),
+                },
+              }
+            : {}),
+        },
+        include: { files: { orderBy: { createdAt: 'asc' } } },
+      });
+
+      if (requestedRemoveIds.length > 0) {
+        const filesToDelete = existing.files.filter((file) => requestedRemoveIds.includes(file.id));
+        try {
+          const { drive } = await getGoogleDriveClient();
+          for (const file of filesToDelete) {
+            await drive.files.delete({ fileId: file.driveFileId, supportsAllDrives: true }).catch((error: unknown) => {
+              console.warn('[PracticeSubmissions] Không thể xóa tệp Drive đã thay thế:', error);
+            });
+          }
+        } catch (error) {
+          console.warn('[PracticeSubmissions] Không thể kết nối Drive để xóa tệp đã thay thế:', error);
+        }
+      }
+
+      return res.status(200).json({ success: true, message: 'Đã cập nhật nội dung.', submission });
     }
 
     // =========================================================================
@@ -288,10 +534,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (req.method === 'POST' && action === 'create-assignment') {
-      const { title, className, description, allowMultipleFiles, maxFileSizeMb } = req.body || {};
+      const { title, className, description, allowMultipleFiles, maxFileSizeMb, startsAt, endsAt } = req.body || {};
       const cleanTitle = String(title || '').trim();
       if (!cleanTitle) {
-        return res.status(400).json({ message: 'Vui lòng nhập tên đợt nộp bài / môn học.' });
+        return res.status(400).json({ message: 'Vui lòng nhập tên đợt.' });
+      }
+
+      const parsedStartsAt = parseOptionalDate(startsAt);
+      const parsedEndsAt = parseOptionalDate(endsAt);
+      if (!isOptionalDateInputValid(startsAt) || !isOptionalDateInputValid(endsAt)) {
+        return res.status(400).json({ message: 'Thời gian bắt đầu hoặc kết thúc không hợp lệ.' });
+      }
+      if (parsedStartsAt && parsedEndsAt && parsedEndsAt <= parsedStartsAt) {
+        return res.status(400).json({ message: 'Thời gian kết thúc phải sau thời gian bắt đầu.' });
       }
 
       let shareCode = generateShareCode();
@@ -308,6 +563,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           title: cleanTitle,
           className: className ? String(className).trim() : null,
           description: description ? String(description).trim() : null,
+          startsAt: parsedStartsAt,
+          endsAt: parsedEndsAt,
           allowMultipleFiles: allowMultipleFiles !== false,
           maxFileSizeMb: Number(maxFileSizeMb) > 0 ? Number(maxFileSizeMb) : 100,
         },
@@ -327,13 +584,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (req.method === 'PATCH' && action === 'update-assignment') {
-      const { id, title, className, description, isOpen } = req.body || {};
+      const { id, title, className, description, isOpen, startsAt, endsAt } = req.body || {};
       if (!id) return res.status(400).json({ message: 'Thiếu ID đợt nộp bài.' });
 
       const existing = await prisma.practiceAssignment.findUnique({ where: { id: String(id) } });
       if (!existing) return res.status(404).json({ message: 'Không tìm thấy đợt nộp bài.' });
       if (!isAdmin && existing.userId !== user.userId) {
         return res.status(403).json({ message: 'Không có quyền chỉnh sửa đợt nộp bài này.' });
+      }
+
+      const parsedStartsAt = startsAt === undefined ? existing.startsAt : parseOptionalDate(startsAt);
+      const parsedEndsAt = endsAt === undefined ? existing.endsAt : parseOptionalDate(endsAt);
+      if ((startsAt !== undefined && !isOptionalDateInputValid(startsAt)) ||
+          (endsAt !== undefined && !isOptionalDateInputValid(endsAt))) {
+        return res.status(400).json({ message: 'Thời gian bắt đầu hoặc kết thúc không hợp lệ.' });
+      }
+      if (parsedStartsAt && parsedEndsAt && parsedEndsAt <= parsedStartsAt) {
+        return res.status(400).json({ message: 'Thời gian kết thúc phải sau thời gian bắt đầu.' });
       }
 
       const updated = await prisma.practiceAssignment.update({
@@ -343,6 +610,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           ...(typeof className === 'string' ? { className: className.trim() || null } : {}),
           ...(typeof description === 'string' ? { description: description.trim() || null } : {}),
           ...(typeof isOpen === 'boolean' ? { isOpen } : {}),
+          ...(startsAt !== undefined ? { startsAt: parsedStartsAt } : {}),
+          ...(endsAt !== undefined ? { endsAt: parsedEndsAt } : {}),
         },
         include: { _count: { select: { submissions: true } } },
       });
