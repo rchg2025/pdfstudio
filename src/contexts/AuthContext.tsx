@@ -53,7 +53,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } else if (res.ok) {
         const data = await res.json().catch(() => ({}));
         if (data?.user) {
-          if (data.user.role === 'DISABLED') {
+          const isSubscriptionExpired =
+            !data.user.isLifetime &&
+            (!data.user.subscriptionExpiresAt || new Date(data.user.subscriptionExpiresAt).getTime() <= Date.now());
+
+          if (data.user.role === 'DISABLED' && !isSubscriptionExpired) {
             localStorage.removeItem('token');
             localStorage.removeItem('user');
             setToken(null);
@@ -75,7 +79,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (storedToken && storedUser) {
       try {
         const parsedUser = JSON.parse(storedUser);
-        if (parsedUser.role === 'DISABLED') {
+        const isSubscriptionExpired =
+          !parsedUser.isLifetime &&
+          (!parsedUser.subscriptionExpiresAt || new Date(parsedUser.subscriptionExpiresAt).getTime() <= Date.now());
+
+        if (parsedUser.role === 'DISABLED' && !isSubscriptionExpired) {
           localStorage.removeItem('token');
           localStorage.removeItem('user');
           setToken(null);
@@ -125,7 +133,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const login = (newToken: string, newUser: User) => {
-    if (newUser.role === 'DISABLED') {
+    const isSubscriptionExpired =
+      !newUser.isLifetime &&
+      (!newUser.subscriptionExpiresAt || new Date(newUser.subscriptionExpiresAt).getTime() <= Date.now());
+
+    if (newUser.role === 'DISABLED' && !isSubscriptionExpired) {
       alert('Tài khoản của bạn đang bị khóa, vui lòng liên hệ quản trị viên để được hỗ trợ.');
       return;
     }

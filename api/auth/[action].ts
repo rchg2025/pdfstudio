@@ -53,10 +53,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           return res.status(404).json({ message: 'Tài khoản không tồn tại' });
         }
 
-        if (user.role === 'DISABLED') {
-          return res.status(403).json({ 
+        const isSubscriptionExpired =
+          !user.isLifetime &&
+          (!user.subscriptionExpiresAt || new Date(user.subscriptionExpiresAt).getTime() <= Date.now());
+
+        if (user.role === 'DISABLED' && !isSubscriptionExpired) {
+          return res.status(403).json({
             message: 'Tài khoản của bạn đang bị khóa, vui lòng liên hệ quản trị viên để được hỗ trợ.',
-            isBlocked: true 
+            isBlocked: true
           });
         }
 

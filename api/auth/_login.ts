@@ -35,7 +35,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ message: 'Tài khoản hoặc mật khẩu không chính xác.' });
     }
 
-    if (user.role === 'DISABLED') {
+    const isSubscriptionExpired =
+      !user.isLifetime &&
+      (!user.subscriptionExpiresAt || new Date(user.subscriptionExpiresAt).getTime() <= Date.now());
+
+    if (user.role === 'DISABLED' && !isSubscriptionExpired) {
       return res.status(403).json({ message: 'Tài khoản của bạn đang bị khóa, vui lòng liên hệ quản trị viên để được hỗ trợ.' });
     }
 

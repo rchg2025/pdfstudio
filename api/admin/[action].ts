@@ -96,8 +96,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             : new Date();
           dataToUpdate.subscriptionExpiresAt = new Date(baseDate.getTime() + Number(extendDays) * 24 * 60 * 60 * 1000);
           dataToUpdate.isLifetime = false;
+          dataToUpdate.role = 'USER';
         } else if (subscriptionExpiresAt !== undefined) {
           dataToUpdate.subscriptionExpiresAt = subscriptionExpiresAt ? new Date(subscriptionExpiresAt) : null;
+          if (subscriptionExpiresAt && new Date(subscriptionExpiresAt).getTime() > Date.now()) {
+            dataToUpdate.role = 'USER';
+          }
         }
 
         const user = await prisma.user.update({
@@ -365,6 +369,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           await prisma.user.update({
             where: { id: order.userId },
             data: {
+              role: 'USER',
               subscriptionPlan: newPlan,
               subscriptionExpiresAt: isLifetime ? null : newExpiresAt,
               isLifetime: isLifetime
