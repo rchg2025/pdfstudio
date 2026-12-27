@@ -283,13 +283,13 @@ if (fs.existsSync(distPath)) {
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`🚀 PDFStudio server running at http://0.0.0.0:${PORT}`);
 
-  // Chạy background worker kiểm tra hạn dùng: gửi 1 lần lúc hết hạn, 1 lần sau 5 ngày, và xóa vĩnh viễn sau 7 ngày
+  // Chạy background worker kiểm tra hạn dùng: gửi 1 lần lúc hết hạn, 1 lần sau 5 ngày
   const runExpirationCheck = async () => {
     try {
       const { processAccountExpirations } = await import('./api/_lib/expiration.js');
-      const { sentCount, deletedCount } = await processAccountExpirations();
-      if (sentCount > 0 || deletedCount > 0) {
-        console.log(`[ExpirationJob] Hoàn tất: gửi ${sentCount} email, xóa vĩnh viễn ${deletedCount} tài khoản quá hạn 7 ngày.`);
+      const { sentCount, disabledCount } = await processAccountExpirations();
+      if (sentCount > 0 || disabledCount > 0) {
+        console.log(`[ExpirationJob] Hoàn tất: gửi ${sentCount} email, ${disabledCount} tài khoản đang ngừng kích hoạt.`);
       }
     } catch (err: any) {
       console.error('[ExpirationJob] Lỗi kiểm tra hết hạn tự động:', err.message);

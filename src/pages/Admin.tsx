@@ -130,6 +130,7 @@ export default function Admin() {
   const [userSearchQuery, setUserSearchQuery] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState('all');
   const [userTimeFilter, setUserTimeFilter] = useState('all');
+  const [userStatusTab, setUserStatusTab] = useState<'active' | 'disabled'>('active');
 
   // States cho Gia Hạn & Chuyển Khoản
   const [orders, setOrders] = useState<any[]>([]);
@@ -832,6 +833,11 @@ export default function Admin() {
   const totalFramePages = Math.ceil(filteredFrames.length / itemsPerPage);
 
   const filteredUsers = users.filter((u: any) => {
+    // Status tabs
+    const matchStatusTab = userStatusTab === 'disabled'
+      ? u.role === 'DISABLED'
+      : u.role !== 'DISABLED';
+
     // Search
     const query = userSearchQuery.toLowerCase();
     const matchSearch = !query || 
@@ -857,7 +863,7 @@ export default function Admin() {
       }
     }
     
-    return matchSearch && matchRole && matchTime;
+    return matchStatusTab && matchSearch && matchRole && matchTime;
   });
 
   const paginatedUsers = filteredUsers.slice((usersPage - 1) * itemsPerPage, usersPage * itemsPerPage);
@@ -1826,6 +1832,43 @@ export default function Admin() {
                   <button onClick={() => setEditingUser({ role: 'USER' })} className="btn btn-primary" style={{ padding: '0.5rem 1rem', borderRadius: '0.5rem' }}>+ Tạo mới</button>
                   <button onClick={fetchUsers} className="btn" style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', color: 'var(--text-primary)', padding: '0.5rem 1rem', borderRadius: '0.5rem' }}>Tải lại</button>
                 </div>
+              </div>
+
+              {/* TAB TÀI KHOẢN THEO TRẠNG THÁI */}
+              <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', borderBottom: '1px solid var(--border)' }}>
+                {([
+                  {
+                    key: 'active' as const,
+                    label: 'Tài khoản đang hoạt động',
+                    count: users.filter((u: any) => u.role !== 'DISABLED').length
+                  },
+                  {
+                    key: 'disabled' as const,
+                    label: 'Tài khoản ngừng kích hoạt',
+                    count: users.filter((u: any) => u.role === 'DISABLED').length
+                  }
+                ]).map(tab => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => {
+                      setUserStatusTab(tab.key);
+                      setUserRoleFilter('all');
+                      setUsersPage(1);
+                    }}
+                    style={{
+                      border: 'none',
+                      borderBottom: userStatusTab === tab.key ? '2px solid var(--primary)' : '2px solid transparent',
+                      background: 'transparent',
+                      color: userStatusTab === tab.key ? 'var(--primary)' : 'var(--text-secondary)',
+                      padding: '0.75rem 1rem',
+                      cursor: 'pointer',
+                      fontWeight: userStatusTab === tab.key ? 700 : 500
+                    }}
+                  >
+                    {tab.label} ({tab.count})
+                  </button>
+                ))}
               </div>
 
               {/* BỘ LỌC VÀ TÌM KIẾM TÀI KHOẢN */}

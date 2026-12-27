@@ -280,15 +280,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
 
-    // 4. Kiểm tra và gửi email hết hạn (0 ngày, 5 ngày) và xóa vĩnh viễn sau 7 ngày
+    // 4. Kiểm tra và gửi email hết hạn (0 ngày, 5 ngày); tài khoản quá hạn được ngừng kích hoạt, không xóa
     if (action === 'check-expirations') {
       const { processAccountExpirations } = await import('./_lib/expiration.js');
-      const { sentCount, deletedCount } = await processAccountExpirations();
+      const { sentCount, disabledCount } = await processAccountExpirations();
 
       return res.status(200).json({
-        message: `Đã kiểm tra thời hạn: gửi ${sentCount} email, xóa vĩnh viễn ${deletedCount} tài khoản quá hạn 7 ngày.`,
+        message: `Đã kiểm tra thời hạn: gửi ${sentCount} email; ${disabledCount} tài khoản đang ngừng kích hoạt.`,
         sentCount,
-        deletedCount
+        disabledCount
       });
     }
 
